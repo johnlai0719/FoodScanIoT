@@ -23,7 +23,7 @@ export interface HistoryEntry {
   savedAt: string;
   name: string;
   brand?: string;
-  healthScore: number;
+  healthScore: number | null;
   nutriGrade?: string | null;
   riskLevel: string;
   result: AnalysisResponse;
@@ -32,12 +32,12 @@ export interface HistoryEntry {
 /**
  * 把一份分析結果轉成歷史項目。
  *
- * 沒有 health_score 的一律回 null：那是失敗或降階的形狀
- * （rejected／not_found／degraded），結果頁渲染不了，存進去只會變成點了沒反應
- * 的項目。降階結果另有自己的畫面，不走這條。
+ * 無分數時，只保存明確完成辨識、營養評分不可用的結果。
+ * rejected／not_found／本機OCR降階等回應仍不存成完整辨識紀錄。
  */
 export function makeEntry(result: AnalysisResponse | null, now: Date = new Date()): HistoryEntry | null {
-  if (!result || result.health_score === undefined || result.health_score === null) return null;
+  if (!result) return null;
+  if (result.health_score == null && !(result.recognition_status === 'completed' && result.nutrition_assessment?.status === 'unavailable')) return null;
   const info = result.product_info ?? ({} as NonNullable<AnalysisResponse['product_info']>);
   const name = (info.name || '').trim() || '未命名產品';
   const barcode = (result as { barcode?: string }).barcode;

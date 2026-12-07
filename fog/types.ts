@@ -46,6 +46,8 @@ export interface FogQueryRequest {
   user_conditions?: UserConditions;
   /** 標籤影像陣列（Base64 字串） */
   label_images?: string[];
+  /** Opt-in Cloud map/cache context. Contains a public store ID, never GPS/user data. */
+  map_context?: Record<string, unknown>;
 }
 
 /**

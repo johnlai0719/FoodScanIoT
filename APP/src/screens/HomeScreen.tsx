@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import type { ScrollViewInstance, ViewInstance } from 'react-native';
 import NavigationCat, { type CatDestination } from '../components/NavigationCat';
-import type { AdditiveCitation } from '../utils/assistantQuestionClient';
+import { sendAssistantQuestion, type AdditiveCitation } from '../utils/assistantQuestionClient';
+import { answerCurrentProductQuestion, getAssistantProduct, isCurrentProductQuestion } from '../utils/currentProductQuestion';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   View,
@@ -23,6 +24,8 @@ import { Sliders, AlertOctagon, RotateCcw, ArrowLeft, AlertTriangle, Settings2 }
 import { useFontScale } from '../contexts/FontScaleContext';
 import { UserConditions, AnalysisResponse, DegradedLocalResponse } from '../types';
 import { MOCK_RESULTS } from '../mockResultData';
+import { prepareScanUpload } from '../utils/scanUpload';
+import { createNativeUploadStore } from '../utils/nativeUploadStore';
 import ResultOverview, { IngredientTab } from '../components/ResultOverview';
 import NutritionDetails from '../components/NutritionDetails';
 import IngredientExplorer from '../components/IngredientExplorer';
@@ -195,6 +198,13 @@ export default function HomeScreen() {
 
   const [barcodeInput, setBarcodeInput] = useState('');
   const [uploadedImages, setUploadedImages] = useState<string[]>([]);
+  const imageUploadUris = useRef(new Map<string, string>());
+  useEffect(() => {
+    const active = new Set(uploadedImages);
+    for (const image of imageUploadUris.current.keys()) {
+      if (!active.has(image)) imageUploadUris.current.delete(image);
+    }
+  }, [uploadedImages]);
   const [resultPhoto, setResultPhoto] = useState<string | undefined>();
   const [resultIsDemo, setResultIsDemo] = useState(false);
   const [ingredientTab, setIngredientTab] = useState<IngredientTab>('all');
@@ -203,7 +213,7 @@ export default function HomeScreen() {
   const [profileReturnView, setProfileReturnView] = useState<'scan' | 'result'>('scan');
   const scrollRef = useRef<ScrollViewInstance>(null);
   const scrollToTop = () => requestAnimationFrame(() => scrollRef.current?.scrollTo({ y: 0, animated: false }));
-  const [serverEndpoint, setServerEndpoint] = useState<'fog' | 'cloud'>('fog');
+  const [serverEndpoint, setServerEndpoint] = useState<'fog' | 'cloud'>('cloud');
 
   // 其他成分預設收合：使用者要看的是添加物，其餘配料是備查用的
   const [scannerVisible, setScannerVisible] = useState(false);
@@ -230,7 +240,7 @@ export default function HomeScreen() {
   // 不是把各層的時間戳相減——三層分處不同機器，時鐘不保證同步。
   // 這個數字包含網路往返，是使用者實際等待的時間。
   const [lastTiming, setLastTiming] = useState<
-    { totalMs: number; cloudMs: number | null; cached: boolean } | null>(null);
+    { totalMs: number; cloudMs: number | null; cached: boolean; details?: string; uploadMode?: 'json' | 'multipart' } | null>(null);
   // 本機查詢歷史。存整份結果，點回去能離線重現同一個結果頁——理由見 utils/scanHistory.ts。
   const [history, setHistory] = useState<HistoryEntry[]>([]);
 
@@ -289,6 +299,11 @@ export default function HomeScreen() {
     let respHeaders: Headers | null = null;
     let recResult: any = null;
     let recError: string | null = null;
+    let serializeMs: number | null = null;
+    let fetchMs: number | null = null;
+    let jsonMs: number | null = null;
+    let uploadMode: 'json' | 'multipart' = 'json';
+    let cleanupUpload: (() => Promise<void>) | undefined;
 
     try {
       const API_URL = serverEndpoint === 'fog' ? FOG_URL : CLOUD_URL;
@@ -299,10 +314,21 @@ export default function HomeScreen() {
       const timer = setTimeout(() => ctrl.abort(), ANALYSIS_TIMEOUT_MS);
       let response: Response;
       try {
+        const serializeStart = Date.now();
+        const missingNativeFile = serverEndpoint === 'cloud' && !localOnly && Platform.OS !== 'web'
+          && uploadedImages.some(image => !imageUploadUris.current.get(image));
+        const files = missingNativeFile ? await createNativeUploadStore(reqId) : undefined;
+        const upload = await prepareScanUpload({ barcode: barcodeInput }, uploadedImages, {
+          cloud: serverEndpoint === 'cloud' && !localOnly,
+          web: Platform.OS === 'web', uris: imageUploadUris.current }, files);
+        cleanupUpload = upload.cleanup;
+        uploadMode = upload.mode;
+        serializeMs = Date.now() - serializeStart;
+        const fetchStart = Date.now();
         response = await fetch(API_URL, {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json',
+            ...(upload.contentType ? { 'Content-Type': upload.contentType } : {}),
             'Cache-Control': 'no-cache',
             'X-Request-Id': reqId,
             // 專用標頭而不是沿用上面那個 Cache-Control——它每次都送，
@@ -319,11 +345,9 @@ export default function HomeScreen() {
           },
           signal: ctrl.signal,
           // 個人化比對自 2026-08-04 起完全在本地進行，健康背景不再送往後端。
-          body: JSON.stringify({
-            barcode: barcodeInput,
-            label_images: uploadedImages,
-          }),
+          body: upload.body,
         });
+        fetchMs = Date.now() - fetchStart;
       } finally {
         // 成功時也要清掉，否則這個 timer 會一直活到 120 秒後才觸發 abort()，
         // 對已完成的請求沒作用但會讓測試環境留著未回收的計時器。
@@ -332,7 +356,9 @@ export default function HomeScreen() {
       httpStatus = response.status;
       respHeaders = response.headers;
       if (!response.ok) throw new Error(`伺服器代碼: ${response.status}`);
+      const jsonStart = Date.now();
       const json = await response.json();
+      jsonMs = Date.now() - jsonStart;
       // Fog 可能將結果包在 data 欄位內
       const result = json.health_score !== undefined ? json : (json.data ?? json);
 
@@ -391,11 +417,19 @@ export default function HomeScreen() {
       setResultWasLocalOnly(localOnly);
       {
         // Cloud 自報的分析耗時（X-Timing-Cloud 的 total）。與手機量到的差額
-        // 就是網路與各層轉發——兩個都顯示，使用者才看得出慢在哪一段。
+        // 也包含 App 序列化、解析與各層轉發，不能直接當成純網路時間。
         const cloud = Telemetry.parseTiming(respHeaders?.get('X-Timing-Cloud') ?? null);
+        console.log('[scan_timing]', JSON.stringify({ request_id: reqId, total_ms: Date.now() - t0,
+          serialize_ms: serializeMs, fetch_ms: fetchMs, json_ms: jsonMs, cloud,
+          payload_chars: payloadChars, upload_mode: uploadMode, response_bytes: respHeaders?.get('Content-Length') ?? null }));
         setLastTiming({
           totalMs: Date.now() - t0,
           cloudMs: cloud?.total ?? null,
+          uploadMode,
+          details: cloud ? Object.entries({ '接收請求': cloud.body_receive, '辨識': cloud.vision,
+            '資料準備': cloud.product_prepare, '成分配對': cloud.matching, '營養評分': cloud.scoring,
+            '結果組裝': cloud.response_build }).filter(([, ms]) => typeof ms === 'number')
+            .map(([label, ms]) => `${label} ${Math.round(ms!)}ms`).join('・') : undefined,
           // 快取命中時耗時會低一個量級，不標出來會讓人以為辨識變快了。
           cached: (respHeaders?.get('X-Cache') ?? '').toLowerCase().includes('hit'),
         });
@@ -409,11 +443,14 @@ export default function HomeScreen() {
         barcode: barcodeInput,
         n_images: uploadedImages.length,
         payload_chars: payloadChars,
+        upload_mode: uploadMode,
         http_status: httpStatus,
         total_ms: Date.now() - t0,
         fog_node: Telemetry.parseTiming(respHeaders?.get('X-Timing-Fog-Node') ?? null),
         fog_py: Telemetry.parseTiming(respHeaders?.get('X-Timing-Fog-Py') ?? null),
         cloud: Telemetry.parseTiming(respHeaders?.get('X-Timing-Cloud') ?? null),
+        client: { ...(serializeMs != null ? { serialize: serializeMs } : {}),
+          ...(fetchMs != null ? { fetch: fetchMs } : {}), ...(jsonMs != null ? { json: jsonMs } : {}) },
         cache: respHeaders?.get('X-Cache') ?? null,
         bypass_cache: bypassCache,
         status: recResult?.status ?? null,
@@ -425,6 +462,7 @@ export default function HomeScreen() {
         degraded: recResult?.status === 'degraded' || !!recResult?.degraded_mode,
         error: recError,
       });
+      void cleanupUpload?.();
     }
   };
 
@@ -542,6 +580,48 @@ export default function HomeScreen() {
   const degradedAdditives = (degradedResult?.ingredients_detail ?? []).filter(isAdditive);
   const degradedOthers = (degradedResult?.ingredients_detail ?? []).filter(i => !isAdditive(i));
 
+  const askFoodAssistant = async (question: string) => {
+    const visibleResult = view === 'result' && !isAnalyzing && !analysisError;
+    const product = !visibleResult ? null : degradedResult ? {
+      ingredients: degradedResult.ingredients_detail ?? [],
+      additiveRisks: degradedRisks.additiveRisks,
+      partial: true,
+    } : analysisResult ? {
+      name: analysisResult.product_info?.name,
+      ingredients: analysisResult.ingredients_detail ?? [],
+      additiveRisks: personalAdditiveRisks,
+      nutrition: analysisResult.data?.nutrition_facts,
+      demo: resultIsDemo,
+    } : null;
+    if (!isCurrentProductQuestion(question, product?.name)) return sendAssistantQuestion(question);
+    if (!product) return { answer: '請先掃描商品，或從「最近查過」開啟一筆分析結果，再詢問這項商品。' };
+    if (product.partial || resultWasLocalOnly) {
+      return answerCurrentProductQuestion(question, product)
+        ?? { answer: '目前是本機部分辨識結果，已取得的資料可在分析結果頁查看。' };
+    }
+    // Send only a public question for personalized queries. Settings and their
+    // derived reminders stay on-device.
+    const asksForPersonalAdvice = /個人|我的|我需要|我應該|我可以|我能|過敏|懷孕|糖尿|高血壓|慢性|血脂/.test(question)
+      || (/注意/.test(question) && !/普通人|一般人|一般成人|一般消費者/.test(question));
+    const sharedQuestion = asksForPersonalAdvice
+      ? '這項商品辨識到哪些添加物？'
+      : question;
+    try {
+      const reply = await sendAssistantQuestion(sharedQuestion, getAssistantProduct(product));
+      const local = asksForPersonalAdvice && answerCurrentProductQuestion(question, product, false);
+      if (!local) return reply;
+      return {
+        ...reply,
+        answer: `${reply.answer}\n\n${local.answer}`,
+        sources: [...(reply.sources ?? []), ...(local.sources ?? [])],
+      };
+    } catch (error) {
+      const local = answerCurrentProductQuestion(question, product);
+      if (local) return local;
+      throw error;
+    }
+  };
+
   // 已設定的健康條件數量，顯示在齒輪上——否則設定被收起來後，使用者無從得知
   // 自己到底有沒有設過、設了什麼。
   const profileConfiguredCount =
@@ -656,6 +736,7 @@ export default function HomeScreen() {
     guide?.target === target && guideTarget === target && guide.request === arrivedRequest;
 
   // ── Render ─────────────────────────────────────────────────────────────────
+
   return (
     <SafeAreaView style={s.root}>
       {/* 浮動控制項刻意留在縮放層外面：跟著一起放大的話，拉到 4 倍時它們會被
@@ -858,12 +939,16 @@ export default function HomeScreen() {
                 historyGuideStyle={isGuided('scanHistory') ? s.catHighlight : undefined}
                 barcode={barcodeInput} onBarcodeChange={setBarcodeInput}
                 onBarcodeScan={() => setScannerVisible(true)}
-                imagePicker={<PackageImageScanner onImageCaptured={base64 => setUploadedImages(previous => [...previous, base64])}
-                  images={uploadedImages} onRemoveImage={index => setUploadedImages(previous => previous.filter((_, i) => i !== index))} />}
+                imagePicker={<PackageImageScanner onImageCaptured={(base64, uri) => {
+                  if (uri) imageUploadUris.current.set(base64, uri);
+                  setUploadedImages(previous => [...previous, base64]);
+                }} images={uploadedImages} onRemoveImage={index => {
+                  setUploadedImages(previous => previous.filter((_, i) => i !== index));
+                }} />}
                 canAnalyze={!!barcodeInput || uploadedImages.length > 0} onAnalyze={handleSubmitAnalysis}
                 history={history} onClearHistory={() => { clearHistory(); setHistory([]); }}
                 onHistory={entry => {
-                  setAnalysisResult(entry.result); setResultPhoto(undefined); setResultIsDemo(false);
+                  setAnalysisResult(entry.result); setResultPhoto(undefined); setResultIsDemo(false); setLastTiming(null);
                   setDegradedResult(null); setAnalysisError(null); setIsAnalyzing(false);
                   setActiveDetailView(null); setView('result');
                 }}
@@ -1023,7 +1108,7 @@ export default function HomeScreen() {
               {/* Results: overview first, complete information on focused detail screens. */}
               {!isAnalyzing && !analysisError && !degradedResult && analysisResult && (
                 activeDetailView === null ? (
-                  <ResultOverview result={analysisResult} photoUri={resultPhoto} isDemo={resultIsDemo}
+                  <ResultOverview result={analysisResult} photoUri={resultPhoto} isDemo={resultIsDemo} timing={lastTiming}
                     allergenGuideRef={guide?.target === 'allergens' ? guideRef : undefined}
                     allergenGuideStyle={isGuided('allergens') ? s.catHighlight : undefined}
                     matchedAllergens={matchedAllergens} generalWarnings={generalAllergenWarnings}
@@ -1083,6 +1168,9 @@ export default function HomeScreen() {
         onNavigate={startCatGuide}
         onArrive={setArrivedRequest}
         onOpenAdditive={openCitedAdditive}
+        onAskQuestion={askFoodAssistant}
+        currentProductName={view === 'result' && !isAnalyzing && !analysisError && (analysisResult || degradedResult)
+          ? analysisResult?.product_info?.name || '目前掃描結果' : undefined}
       />
     </SafeAreaView>
   );

@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Image, Linking, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Animated, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { ImageSourcePropType, ViewInstance } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Cat } from 'lucide-react-native';
-import { sendAssistantQuestion, type AdditiveCitation, type AssistantAnswer } from '../utils/assistantQuestionClient';
+import type { AdditiveCitation, AssistantAnswer } from '../utils/assistantQuestionClient';
 
 // Metro supplies the local artwork when it is available.
 const localAsset = require('foodscan-elthen-cat');
@@ -54,11 +54,13 @@ function CatSprite({ pose }: { pose: keyof typeof poses }) {
   );
 }
 
-export default function NavigationCat({ destination, onNavigate, onArrive, onOpenAdditive }: {
+export default function NavigationCat({ destination, onNavigate, onArrive, onOpenAdditive, onAskQuestion, currentProductName }: {
   destination: CatDestination | null;
   onNavigate: (text: string) => string | undefined;
   onArrive: (request: number) => void;
   onOpenAdditive: (citation: AdditiveCitation) => boolean;
+  onAskQuestion: (question: string) => Promise<AssistantAnswer>;
+  currentProductName?: string;
 }) {
   const insets = useSafeAreaInsets();
   const [open, setOpen] = useState(false);
@@ -170,16 +172,12 @@ export default function NavigationCat({ destination, onNavigate, onArrive, onOpe
       setQuestionHint('請輸入想查的成分，例如「果膠是做什麼的？」');
       return;
     }
-    if (Platform.OS !== 'web') {
-      setQuestionHint('提問目前可在電腦的網頁預覽試用。');
-      return;
-    }
     askLock.current = true;
     setAsking(true);
     try {
-      setReply(await sendAssistantQuestion(input));
+      setReply(await onAskQuestion(input));
     } catch {
-      setQuestionHint('目前無法連到本機添加物助理，請稍後重試。');
+      setQuestionHint('目前無法連到白貓助理，請確認 Tailscale 與網路連線後再試。');
     } finally {
       askLock.current = false;
       setAsking(false);
@@ -249,12 +247,13 @@ export default function NavigationCat({ destination, onNavigate, onArrive, onOpe
             </View>
             {mode === 'question' ? (
               <>
-                <TextInput accessibilityLabel="輸入問題" placeholder="例如：果膠是做什麼的？"
+                {!!currentProductName && <Text style={styles.hint}>目前商品：{currentProductName}</Text>}
+                <TextInput accessibilityLabel="輸入問題" placeholder={currentProductName ? '例如：有哪些添加物需要注意？' : '例如：果膠是做什麼的？'}
                   placeholderTextColor="#64748b" value={question} onChangeText={setQuestion}
                   maxLength={120} returnKeyType="send" onSubmitEditing={() => void askAdditive()} style={styles.input} />
                 {!!questionHint && <Text accessibilityLiveRegion="polite" style={styles.hint}>{questionHint}</Text>}
-                {asking && <Text accessibilityLiveRegion="polite" style={styles.hint}>正在查本機添加物資料…</Text>}
-                {reply && <View style={styles.reply}>
+                {asking && <Text accessibilityLiveRegion="polite" style={styles.hint}>正在查詢添加物資料…</Text>}
+                {reply && <ScrollView style={styles.reply} contentContainerStyle={styles.replyBody} keyboardShouldPersistTaps="handled">
                   <Text accessibilityLiveRegion="polite" style={styles.replyText}>{reply.answer}</Text>
                   {reply.additive && (
                     <Pressable accessibilityRole="button" accessibilityState={{ expanded: showCitation }}
@@ -269,11 +268,26 @@ export default function NavigationCat({ destination, onNavigate, onArrive, onOpe
                   {showCitation && reply.additive && (
                     <Text style={styles.replyText}>{reply.additive.summary}</Text>
                   )}
-                  {reply.source && <Pressable accessibilityRole="link"
-                    onPress={() => { if (reply.source) void Linking.openURL(reply.source.url).catch(() => setQuestionHint('無法開啟來源連結。')); }}>
-                    <Text style={styles.action}>{reply.source.title}</Text>
-                  </Pressable>}
-                </View>}
+                  {!!reply.evidence?.length && (
+                    <Pressable accessibilityRole="button" accessibilityState={{ expanded: showCitation }}
+                      onPress={() => setShowCitation(previous => !previous)}>
+                      <Text style={styles.action}>{showCitation ? '收起來源原文' : '查看本地來源原文'}</Text>
+                    </Pressable>
+                  )}
+                  {showCitation && reply.evidence?.map((passage, index) => (
+                    <View key={passage.id ?? String(index)}>
+                      <Text style={styles.action}>{passage.publisher} {passage.title}
+                        {passage.page != null ? `（第 ${passage.page} 頁）` : ''}</Text>
+                      <Text style={styles.replyText}>{passage.text}</Text>
+                    </View>
+                  ))}
+                  {(reply.sources ?? (reply.source ? [reply.source] : [])).map(source => (
+                    <Pressable key={source.url} accessibilityRole="link"
+                      onPress={() => { void Linking.openURL(source.url).catch(() => setQuestionHint('無法開啟來源連結。')); }}>
+                      <Text style={styles.action}>{source.title}</Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>}
                 <Pressable accessibilityRole="button" disabled={asking} onPress={() => void askAdditive()}>
                   <Text style={styles.action}>送出問題</Text>
                 </Pressable>
@@ -315,7 +329,7 @@ const styles = StyleSheet.create({
   travelling: { backgroundColor: 'transparent', borderColor: 'transparent' },
   launchSprite: { alignItems: 'center', justifyContent: 'center' },
   backdrop: { flex: 1, justifyContent: 'center', backgroundColor: '#102b2760', padding: 20 },
-  panel: { backgroundColor: '#fff', borderRadius: 18, padding: 16, gap: 12 },
+  panel: { backgroundColor: '#fff', borderRadius: 18, padding: 16, gap: 12, maxHeight: '100%' },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   title: { color: '#14352e', fontSize: 19, fontWeight: '700' },
   input: { color: '#14352e', borderWidth: 1, borderColor: '#8dc6b6', borderRadius: 8, padding: 12 },
@@ -327,7 +341,8 @@ const styles = StyleSheet.create({
   modeTextSelected: { color: '#fff' },
   shortcuts: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   shortcut: { backgroundColor: '#e2f5ef', paddingHorizontal: 10, borderRadius: 8 },
-  reply: { backgroundColor: '#f1f8f5', borderRadius: 10, padding: 12 },
+  reply: { backgroundColor: '#f1f8f5', borderRadius: 10, flexGrow: 0, flexShrink: 1 },
+  replyBody: { padding: 12 },
   replyText: { color: '#14352e', fontSize: 15, lineHeight: 23 },
   hint: { color: '#475569' },
 });

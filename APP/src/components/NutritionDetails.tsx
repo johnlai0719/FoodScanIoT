@@ -1,12 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { StyleProp, ViewInstance, ViewStyle } from 'react-native';
 import { Info, Plus, Minus } from 'lucide-react-native';
 import { AnalysisResponse } from '../types';
 import { useFontScale } from '../contexts/FontScaleContext';
 import { formatNutritionValue, getResultPresentation, getPenaltyColor } from '../utils/resultPresentation';
-import NutritionRing from './NutritionRing';
-import NutritionLegend from './NutritionLegend';
+import NutritionHealthBar from './NutritionHealthBar';
 import { ScreenHeader, reportColors as C, ui } from './reportUi';
 
 export default function NutritionDetails({ result, onBack, guideRef, guideStyle }: {
@@ -16,7 +15,6 @@ export default function NutritionDetails({ result, onBack, guideRef, guideStyle 
   guideStyle?: StyleProp<ViewStyle>;
 }) {
   const { fontScale } = useFontScale();
-  const { width } = useWindowDimensions();
   const s = useMemo(() => styles(fontScale), [fontScale]);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(!!guideRef);
@@ -26,15 +24,10 @@ export default function NutritionDetails({ result, onBack, guideRef, guideStyle 
   return <View style={ui.stack}>
     <ScreenHeader title="營養評估" onBack={onBack} right={<Pressable style={ui.iconButton} accessibilityLabel="計分說明" accessibilityRole="button" aria-expanded={showInfo} accessibilityState={{ expanded: showInfo }} onPress={() => setShowInfo(!showInfo)}><Info size={20} color={C.text} /></Pressable>} />
     <View ref={guideRef} collapsable={false} style={[ui.stack, guideStyle]}>
-      <View style={s.intro}><Text style={s.introText}>中央顯示本次 Nutri-Score 營養等級。營養數值以每 100 公克／100 毫升為基準；未標示的欄位不會當作含量為零。</Text></View>
-      {showInfo && <View style={ui.card}><Text style={s.description}>Nutri-Score 由扣分項目減去加分項目計算。飲料與一般食品的等級分界不同，等級採用本次分析結果。原始分數 {model.score ?? '未提供'}（越低越好），扣分 {penalty} − 加分 {bonus}。圓環為扣分項目的占比，不是健康百分比。</Text></View>}
+      <View style={s.intro}><Text style={s.introText}>營養數值以每 100 公克／100 毫升為基準。未標示的欄位不會當作含量為零。</Text></View>
+      {showInfo && <View style={ui.card}><Text style={s.description}>Nutri-Score 由扣分項目減去加分項目計算。橫條位置沿用本次分析結果。原始分數 {model.score ?? '未提供'}（越低越好），扣分 {penalty} − 加分 {bonus}。</Text></View>}
     </View>
-    <View style={[s.hero, fontScale > 1.1 && { flexDirection: 'column', alignItems: 'stretch' }]}>
-      <View style={{ alignItems: 'center' }}>
-        <NutritionRing result={result} size={width < 370 ? 144 : 160} />
-      </View>
-      <View style={{ flex: 1, minWidth: 0 }}><NutritionLegend result={result} /></View>
-    </View>
+    <View style={ui.card}><NutritionHealthBar level={model.healthLevel} /></View>
     <View style={[ui.card, { padding: 0, overflow: 'hidden' }]}>
       {model.breakdown.length ? model.breakdown.map((item, index) => {
         const key = `${item.key ?? item.reason}-${index}`;
@@ -64,7 +57,6 @@ export default function NutritionDetails({ result, onBack, guideRef, guideStyle 
 
 const styles = (scale: number) => StyleSheet.create({
   intro: { backgroundColor: '#EAF7EF', borderRadius: 13, borderWidth: 1, borderColor: '#D6ECDF', padding: 14 }, introText: { color: '#345345', fontSize: 13 * scale, lineHeight: 22 * scale },
-  hero: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 16, paddingVertical: 15 },
   item: { padding: 14, gap: 9 }, itemBorder: { borderTopWidth: 1, borderTopColor: '#ECEEEE' }, itemRow: { flexDirection: 'row', alignItems: 'center', gap: 9 }, labelRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 5 }, itemLabel: { color: C.text, fontSize: 13 * scale, fontWeight: '700', flexShrink: 1 }, value: { fontSize: 11 * scale, color: C.muted },
   track: { height: 7, borderRadius: 4, backgroundColor: '#F1F2F3', borderWidth: 1, borderColor: '#E1E4E4', overflow: 'hidden' }, fill: { height: '100%', borderRadius: 4 },
   points: { minWidth: 42, paddingVertical: 5, paddingHorizontal: 6, backgroundColor: '#F3F4F5', borderWidth: 1, borderColor: '#E4E6E7', borderRadius: 9, alignItems: 'center' }, penalty: { backgroundColor: '#FFF0F0', borderColor: '#F8D0D2' }, pointNumber: { color: '#616A70', fontWeight: '800', fontSize: 17 * scale }, pointMax: { fontSize: 10 * scale, color: '#7A8085' },

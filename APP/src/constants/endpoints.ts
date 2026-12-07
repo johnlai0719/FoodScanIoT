@@ -15,6 +15,8 @@ export const FOG_URL = 'http://100.86.249.39:3001/query';
 
 /** Cloud 直連。繞過 Fog，用於比對「Fog 有沒有幫上忙」。 */
 export const CLOUD_URL = 'http://100.119.217.100:3003/api/analyze';
+/** White-cat agent via the same authenticated Cloud/Tailscale entry point. */
+export const ASSISTANT_URL = CLOUD_URL.replace(/\/api\/analyze\/?$/, '') + '/api/assistant/ask';
 
 /**
  * Cloud 直連時送的 API 金鑰，取自 `APP/.env`（已被 .gitignore 擋住）。

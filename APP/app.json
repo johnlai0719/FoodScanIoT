@@ -21,7 +21,8 @@
     "plugins": [
       "expo-image-picker",
       "expo-camera",
-      "expo-status-bar"
+      "expo-status-bar",
+      ["expo-location", { "locationWhenInUsePermission": "允許包裝喵懂在你按下定位時顯示附近公開商店，不追蹤移動。" }]
     ],
     "experiments": {
       "reactCompiler": true

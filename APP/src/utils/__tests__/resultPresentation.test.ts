@@ -1,5 +1,5 @@
 import { AnalysisResponse } from '../../types';
-import { formatNutritionValue, getAdditiveCategoryStats, getResultPresentation, getNutritionRingSegments, getPenaltyColor } from '../resultPresentation';
+import { formatNutritionValue, getAdditiveCategoryStats, getResultPresentation, getPenaltyColor, HEALTH_LEVELS } from '../resultPresentation';
 
 const makeResult = (overrides: Partial<AnalysisResponse> = {}): AnalysisResponse => ({
   health_score: 17, risk_level: 'medium', score_breakdown: [],
@@ -7,23 +7,7 @@ const makeResult = (overrides: Partial<AnalysisResponse> = {}): AnalysisResponse
 });
 
 describe('result presentation', () => {
-  it('builds the ring and legend from actual penalties with shared colors and proportions', () => {
-    const result = makeResult({ score_breakdown: [
-      { reason: '熱量', description: '', points: -1, key: 'energy' },
-      { reason: '鈉', description: '', points: -16, key: 'salt' },
-      { reason: '糖', description: '', points: 0, key: 'sugars' },
-      { reason: '蛋白質', description: '', points: 3, key: 'protein' },
-    ] });
-    const segments = getNutritionRingSegments(result);
-    expect(segments.map(item => item.key)).toEqual(['salt', 'energy']);
-    expect(segments[0].fraction).toBeCloseTo(16 / 17);
-    expect(segments.reduce((sum, item) => sum + item.fraction, 0)).toBeCloseTo(1);
-    expect(segments[0].color).toBe(getPenaltyColor('salt'));
-    expect(segments[1].color).not.toBe(segments[0].color);
-  });
-
-  it('does not invent ring portions when no penalties were supplied', () => {
-    expect(getNutritionRingSegments(makeResult({ nutri_grade: 'A' }))).toEqual([]);
+  it('uses a neutral color for unknown penalty types', () => {
     expect(getPenaltyColor('legacy')).toBe('#87929C');
     expect(getPenaltyColor()).toBe('#87929C');
   });
@@ -51,9 +35,20 @@ describe('result presentation', () => {
   });
 
   it('uses the server grade without deriving a grade from the raw score', () => {
-    expect(getResultPresentation(makeResult()).grade).toBeUndefined();
-    expect(getResultPresentation(makeResult({ nutri_grade: ' b ' })).grade).toBe('B');
-    expect(getResultPresentation(makeResult({ nutri_grade: 'unknown' })).grade).toBeUndefined();
+    expect(HEALTH_LEVELS.map(level => level.grade)).toEqual(['E', 'D', 'C', 'B', 'A']);
+    expect(getResultPresentation(makeResult()).healthLevel).toBeUndefined();
+    expect(getResultPresentation(makeResult({ nutri_grade: ' b ' })).healthLevel).toBe(HEALTH_LEVELS[3]);
+    expect(getResultPresentation(makeResult({ nutri_grade: 'unknown' })).healthLevel).toBeUndefined();
+  });
+
+  it('leaves the bar unmarked when the nutrition assessment is unavailable', () => {
+    const result = makeResult({
+      nutri_grade: 'A',
+      nutrition_assessment: {
+        status: 'unavailable', reason: 'incomplete', missing_fields: ['sugar'], message: '營養資料不足',
+      },
+    });
+    expect(getResultPresentation(result).healthLevel).toBeUndefined();
   });
 
   it('keeps missing values separate from a real zero', () => {

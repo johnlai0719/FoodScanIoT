@@ -30,6 +30,10 @@ def mask_sensitive_data(payload: dict) -> dict:
     # 3. 刪除使用者健康背景（過敏原、慢性病等），不轉發至 Cloud
     #    個人化已移至 App 端（2026-08-04），Fog 本身不再讀取此欄位
     clean_payload.pop("user_conditions", None)
+    if isinstance(clean_payload.get('map_context'), dict):
+        allowed = {'use_shared_cache', 'package_token', 'package_confirmed', 'store_id',
+                   'share_store_observation', 'consent_version', 'share_product_thumbnail'}
+        clean_payload['map_context'] = {k: v for k, v in clean_payload['map_context'].items() if k in allowed}
 
     # 4. 時間戳記截斷至小時精度 (格式假設: 2024-01-15T14:25:30 -> 2024-01-15T14:00:00)
     if "timestamp" in clean_payload:

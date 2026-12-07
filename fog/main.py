@@ -205,6 +205,8 @@ async def query(request: Request, response: Response):
         data = await request.json()
         barcode = data.get("barcode")
         label_images = data.get("label_images")
+        photo_only = bool(label_images) and (not (barcode or "").strip() or barcode == "NEW")
+        map_scan = request.headers.get('X-Map-Scan') == '1' and isinstance(data.get('map_context'), dict)
         
         # --- 🟢 簡化版: 單行專業日誌 ---
         img_info = f"YES({len(label_images)})" if label_images else "NO"
@@ -212,7 +214,7 @@ async def query(request: Request, response: Response):
 
         # --- 如果 Node.js 已經帶了快取結果過來，正規化後直接回傳 ---
         cached_from_node = data.get("cached_result")
-        if cached_from_node:
+        if cached_from_node and not map_scan and not photo_only:
             print(f"[CACHE] {barcode} -> Normalizing cached result")
             return normalize_result(cached_from_node)
         # 🛠️ 優化測試模式：如果有圖片或者是測試模式但快取沒資料，才去 Cloud
@@ -247,7 +249,7 @@ async def query(request: Request, response: Response):
         test_cache_row = cursor.fetchone()
         
         # 決定是否要去 Cloud
-        if has_images or (is_test and not test_cache_row):
+        if has_images or (is_test and not test_cache_row) or map_scan:
             action = "Image detected" if has_images else "First TEST probe"
             print(f"[CLOUD] {barcode} -> {action}, Forwarding...")
             try:
@@ -256,6 +258,10 @@ async def query(request: Request, response: Response):
                 masked_data_bytes = json.dumps(masked_data).encode()
                 
                 _h = cloud_headers(request.headers.get("X-Tester-Id"))
+                if map_scan:
+                    _h['X-Map-Scan'] = '1'
+                if request.headers.get('X-Bypass-Cache') == '1':
+                    _h['X-Bypass-Cache'] = '1'
                 if rid:
                     _h[T.REQUEST_ID_HEADER] = rid
                 with sw.lap("upstream"):
@@ -273,6 +279,8 @@ async def query(request: Request, response: Response):
                 _ct = cloud_resp.headers.get(T.CLOUD_HEADER)
                 if _ct:
                     response.headers[T.CLOUD_HEADER] = _ct
+                if map_scan and cloud_resp.headers.get('X-Cache'):
+                    response.headers['X-Cache'] = cloud_resp.headers['X-Cache']
                 # ⚠ 不能只靠 `.json()` 解析失敗來察覺 Cloud 掛了。
                 #    Cloudflare 的錯誤頁是 HTML，解析確實會拋例外；但它在某些
                 #    設定下會回 JSON，那時就會被當成一次成功的分析往下走。
@@ -281,15 +289,12 @@ async def query(request: Request, response: Response):
                     raise CloudUnavailable(f"上游回 {cloud_resp.status_code}")
                 result = cloud_resp.json()
                 
-                # 修復：存入正確的 barcode，而不是固定為 "TEST"
-                cache_key = barcode if barcode else "TEST"
-                
-                if result.get("status") == "success" or "final_health_diagnosis" in result or "product_info" in result:
+                if not photo_only and (result.get("status") == "success" or "final_health_diagnosis" in result or "product_info" in result):
                     # 重要：存入快取前，先保留一份原始結果，不要存入已經算過個人化分數的版本
                     cursor.execute("INSERT OR REPLACE INTO cache (barcode, result_json, last_updated, ttl) VALUES (?, ?, ?, ?)",
-                                   (cache_key, json.dumps(result), int(time.time()), 86400))
+                                   (barcode, json.dumps(result), int(time.time()), 86400))
                     conn.commit()
-                    print(f"[SUCCESS] {cache_key} cached")
+                    print(f"[SUCCESS] {barcode} cached")
 
                 conn.close()
                 # 僅在回傳給 APP 的那一刻才計算個人化分數
@@ -297,7 +302,7 @@ async def query(request: Request, response: Response):
             except Exception as e:
                 conn.close()
                 print(f"[ERROR] Cloud Forwarding Error: {barcode} -> {str(e)}")
-                stale, age = get_stale_from_db(barcode)
+                stale, age = (None, 0) if photo_only else get_stale_from_db(barcode)
                 if stale:
                     print(f"[STALE] {barcode} -> Serving stale cache (age: {age}s)")
                     response.headers["X-Cache"] = "STALE"

@@ -1,5 +1,6 @@
 import os
 import time
+from pathlib import Path
 from database import SessionLocal, engine
 import models
 from database_scripts.init_review_tables import init_tables as init_review_tables
@@ -44,6 +45,9 @@ def init_db():
         try:
             print(f"📡 嘗試連線至資料庫 (第 {i+1} 次)...")
             models.Base.metadata.create_all(bind=engine)
+            migration = Path(__file__).with_name("database_scripts") / "20261207_photo_scan_archive.sql"
+            with engine.begin() as connection:
+                connection.exec_driver_sql(migration.read_text(encoding="utf-8"))
             break
         except Exception as e:
             if i == max_retries - 1:

@@ -29,12 +29,12 @@ export default function IngredientExplorer({ ingredients, initialTab = 'all', in
     <Text style={s.note}>{isMatchedAdditive(selected) ? '請依包裝標示與可追溯來源理解成分用途與注意事項。' : '未比對到資料庫不代表此成分安全或具有危險性，請以包裝標示與可追溯來源為準。'}</Text>
   </View>;
   return <View style={ui.stack}>
-    <ScreenHeader title={tab === 'additives' ? '添加物分析' : tab === 'unmatched' ? '未比對成分' : '成分分析'} onBack={onBack}
+    <ScreenHeader title={tab === 'additives' ? '添加物分析' : tab === 'unmatched' ? '其他成分' : '成分分析'} onBack={onBack}
       right={<Pressable accessibilityRole="button" accessibilityLabel={searching ? '關閉成分搜尋' : '搜尋成分'} style={ui.iconButton} onPress={() => { setSearching(!searching); setQuery(''); }}>{searching ? <X size={19} color={C.text} /> : <Search size={19} color={C.text} />}</Pressable>} />
     <View style={s.tabs}>{[
       { key: 'all' as const, title: '全部', count: ingredients.length },
       { key: 'additives' as const, title: '添加物', count: additives.length },
-      { key: 'unmatched' as const, title: '未比對', count: unmatched.length },
+      { key: 'unmatched' as const, title: '其他成分', count: unmatched.length },
     ].map(item => <Pressable key={item.key} accessibilityRole="tab" aria-selected={tab === item.key} accessibilityState={{ selected: tab === item.key }} onPress={() => setTab(item.key)} style={[s.tab, tab === item.key && s.activeTab]}><Text style={[s.tabText, tab === item.key && s.activeTabText]}>{item.title} ({item.count})</Text></Pressable>)}</View>
     {searching && <View style={s.search}><Search size={17} color={C.muted} /><TextInput accessibilityLabel="搜尋成分名稱或類別" autoFocus placeholder="搜尋成分名稱或類別" placeholderTextColor="#8B9296" value={query} onChangeText={setQuery} style={s.searchInput} /></View>}
     {tab === 'unmatched' && <Text style={s.note}>共有 {unmatched.length} 項成分未比對到添加物資料庫，不代表具有危險性，也不代表一定不是添加物。</Text>}

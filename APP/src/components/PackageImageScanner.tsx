@@ -34,7 +34,7 @@ const toUri = (img: string) =>
   img.startsWith('data:') ? img : `data:image/jpeg;base64,${img}`;
 
 interface Props {
-  onImageCaptured: (base64: string) => void;
+  onImageCaptured: (base64: string, uri?: string) => void;
   images?: string[];
   onRemoveImage?: (index: number) => void;
 }
@@ -186,7 +186,7 @@ export default function PackageImageScanner({ onImageCaptured, images = [], onRe
         // 證明「App 真的有壓」要看這行。
         console.log(`[compress] ${srcWidth}px → ${out.width}px, `
           + `base64 ${(out.base64.length / 1024).toFixed(0)}KB`);
-        onImageCaptured(out.base64);
+        onImageCaptured(out.base64, out.uri);
       }
     } catch (e: any) {
       console.error('影像壓縮失敗', e);
@@ -248,13 +248,7 @@ export default function PackageImageScanner({ onImageCaptured, images = [], onRe
           accessibilityRole="button"
           accessibilityLabel="相機拍照"
         >
-          <View style={s.actionBtnIcon}>
-            <Camera size={20} color="#009B52" />
-          </View>
-          <View>
-            <Text style={s.actionBtnLabel}>相機拍照</Text>
-            <Text style={s.actionBtnSub}>拍攝成分標籤</Text>
-          </View>
+          <Camera size={24} color="#087749" />
         </Pressable>
 
         <Pressable
@@ -264,13 +258,7 @@ export default function PackageImageScanner({ onImageCaptured, images = [], onRe
           accessibilityRole="button"
           accessibilityLabel="選取相簿"
         >
-          <View style={[s.actionBtnIcon, s.actionBtnIconSecondary]}>
-            <ImagePlus size={20} color="#757575" />
-          </View>
-          <View>
-            <Text style={[s.actionBtnLabel, s.actionBtnLabelSecondary]}>選取相簿</Text>
-            <Text style={s.actionBtnSub}>從裝置選圖</Text>
-          </View>
+          <ImagePlus size={24} color="#476457" />
         </Pressable>
       </View>
 
@@ -319,12 +307,6 @@ export default function PackageImageScanner({ onImageCaptured, images = [], onRe
           onClose={() => setViewing(null)}
         />
       )}
-
-      {images.length === 0 && (
-        <View style={s.emptyHint}>
-          <Text style={s.emptyHintText}>上傳食品包裝標籤或成分表照片以啟動 AI 解析</Text>
-        </View>
-      )}
     </View>
   );
 }
@@ -335,23 +317,12 @@ const s = StyleSheet.create({
   btnRow: { flexDirection: 'row', gap: 10 },
 
   actionBtn: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10,
-    padding: 14, borderRadius: 16, borderWidth: 1,
+    flex: 1, alignItems: 'center', justifyContent: 'center',
+    minHeight: 48, borderRadius: 12, borderWidth: 1,
   },
   actionBtnPrimary: { backgroundColor: '#E6F7EE', borderColor: '#DDDDDD' },
   actionBtnSecondary: { backgroundColor: '#E6F7EE', borderColor: '#D5E6DC' },
   actionBtnLoading: { opacity: 0.5 },
-
-  actionBtnIcon: {
-    width: 38, height: 38, borderRadius: 12,
-    backgroundColor: '#fff', borderWidth: 1, borderColor: '#DDDDDD',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  actionBtnIconSecondary: { backgroundColor: '#FFFFFF' },
-
-  actionBtnLabel: { fontSize: 13, fontWeight: '700', color: '#1A1A1A' },
-  actionBtnLabelSecondary: { color: '#1A1A1A' },
-  actionBtnSub: { fontSize: 10, color: '#757575', marginTop: 1 },
 
   previewSection: { gap: 8 },
   previewHeader: { flexDirection: 'row', alignItems: 'center', gap: 5 },
@@ -393,10 +364,4 @@ const s = StyleSheet.create({
   },
   previewNumText: { color: '#fff', fontSize: 9, fontWeight: '800' },
 
-  emptyHint: {
-    backgroundColor: '#E6F7EE', borderRadius: 12, padding: 12,
-    borderWidth: 1, borderColor: '#DDDDDD', borderStyle: 'dashed',
-    alignItems: 'center',
-  },
-  emptyHintText: { fontSize: 11, color: '#757575', textAlign: 'center', lineHeight: 16 },
 });

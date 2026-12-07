@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["App.tsx", "nativewind-env.d.ts", "src/**/*.d.ts", "src/components/FriendlyMapCanvas.native.tsx"]
+}

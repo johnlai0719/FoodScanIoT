@@ -5,7 +5,6 @@ import { ChevronDown, ChevronRight, Package, ScanLine, Settings2, ScanFace } fro
 import { HistoryEntry, relativeTime } from '../utils/scanHistory';
 import { useFontScale } from '../contexts/FontScaleContext';
 import { reportColors as C } from './reportUi';
-import PackMeowLogo from './PackMeowLogo';
 
 export default function ScanDashboard({ barcode, onBarcodeChange, onBarcodeScan, imagePicker,
   canAnalyze, onAnalyze, history, onHistory, onClearHistory, onDemo, onSettings, endpointLabel, guideRef, guideStyle, historyGuideRef, historyGuideStyle }: {
@@ -21,11 +20,8 @@ export default function ScanDashboard({ barcode, onBarcodeChange, onBarcodeScan,
   const [showDemo, setShowDemo] = useState(false);
   return <View style={s.page}>
     <View ref={guideRef} collapsable={false} style={[s.intro, guideStyle]}>
-      <View style={s.brandRow}>
-        <PackMeowLogo />
-        <Text style={s.brand}>包裝喵懂 <Text style={s.brandEnglish}>PackMeow</Text></Text>
-      </View>
-      <Text accessibilityRole="header" style={s.title}>掃描食品</Text><Text style={s.subtitle}>掃條碼或拍攝標示照片，開始分析食品成分與營養。</Text></View>
+      <Text accessibilityRole="header" style={s.title}>掃描食品或拍照解析</Text>
+    </View>
     <View style={s.barcodeRow}>
       <TextInput value={barcode} onChangeText={onBarcodeChange} keyboardType="numeric" placeholder="輸入條碼，例如 4710018123456" placeholderTextColor="#8D9AAF" style={s.input} accessibilityLabel="食品條碼" />
       <Pressable onPress={onBarcodeScan} accessibilityRole="button" accessibilityLabel="開啟條碼掃描器" style={s.scan}><ScanLine size={24} color={C.green} strokeWidth={1.7} /></Pressable>
@@ -48,9 +44,7 @@ export default function ScanDashboard({ barcode, onBarcodeChange, onBarcodeScan,
 }
 
 const styles = (scale: number) => StyleSheet.create({
-  page: { gap: 14 }, intro: { marginTop: 30, marginBottom: 8, gap: 7 }, title: { fontSize: 25 * scale, fontWeight: '800', color: C.text }, subtitle: { fontSize: 13 * scale, color: C.muted, lineHeight: 21 * scale },
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  brand: { fontSize: 16 * scale, fontWeight: '800', color: C.green }, brandEnglish: { fontSize: 13 * scale, fontWeight: '600' },
+  page: { gap: 14 }, intro: { marginTop: 30, marginBottom: 8 }, title: { fontSize: 25 * scale, fontWeight: '800', color: C.text, textAlign: 'center' },
   barcodeRow: { flexDirection: 'row', gap: 9, alignItems: 'center' }, input: { flex: 1, minWidth: 0, minHeight: 51, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: C.border, borderRadius: 13, paddingHorizontal: 13, fontSize: 13 * scale, color: C.text }, scan: { width: 51, height: 51, borderRadius: 13, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: C.border, alignItems: 'center', justifyContent: 'center' },
   analyze: { minHeight: 49, backgroundColor: C.teal, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginTop: 2 }, analyzeText: { fontSize: 16 * scale, fontWeight: '800', color: '#FFFFFF' },
   history: { marginTop: 17, gap: 8 }, historyHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, historyTitle: { color: C.text, fontSize: 15 * scale, fontWeight: '800' }, clear: { color: C.muted, fontSize: 13 * scale }, emptyHistory: { color: '#9AA1A4', fontSize: 13 * scale, paddingVertical: 14 }, historyRow: { flexDirection: 'row', alignItems: 'center', gap: 12, borderBottomWidth: 1, borderBottomColor: '#E5E8E8', paddingVertical: 12 }, historyImage: { width: 48, height: 52, borderRadius: 9, backgroundColor: '#E7F0E9', alignItems: 'center', justifyContent: 'center' }, historyName: { fontSize: 14 * scale, fontWeight: '700', lineHeight: 21 * scale, color: C.text }, historyTime: { color: C.muted, fontSize: 12 * scale },

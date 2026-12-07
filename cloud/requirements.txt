@@ -16,3 +16,4 @@ scikit-learn
 # 沒有它「柠檬酸」配不到「檸檬酸」（module_a/ingredient_parser.py）。
 # 缺席時退回不摺疊，不會讓服務掛掉，但會漏配。
 opencc-python-reimplemented
+python-multipart==0.0.34
