@@ -28,6 +28,8 @@ const SAFE_REQUEST_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 
 export async function handleQuery(reqData: FogQueryRequest, requestId?: string, bypassCache = false, localOnly = false, testerId?: string): Promise<{ status: number, data: any, cacheHeader: string, headers: Record<string, string> }> {
   const { barcode } = reqData;
+  const photoOnly = !!reqData.label_images?.length && (!barcode?.trim() || barcode === 'NEW');
+  const mapScan = !!reqData.map_context && !localOnly;
   const startTime = Date.now();
   // App 產生的 request id 要逐層往下帶，三層的計時紀錄才併得起來。
   const rid = requestId && SAFE_REQUEST_ID.test(requestId) ? requestId : '';
@@ -39,6 +41,8 @@ export async function handleQuery(reqData: FogQueryRequest, requestId?: string, 
     // 測試者代號：Fog 只轉發不解讀。不帶的話 Cloud 就分不出哪些樣本來自測試，
     // 而正式路徑是 App → Fog → Cloud，漏在這一層等於整個功能只有直連能用。
     ...(testerId ? { 'X-Tester-Id': testerId } : {}),
+    ...(mapScan ? { 'X-Map-Scan': '1' } : {}),
+    ...(bypassCache ? { 'X-Bypass-Cache': '1' } : {}),
   };
   // 下游（Python → Cloud）自己量的那幾段，原樣往上帶，讓 App 一次收齊三層。
   const passThrough: Record<string, string> = {};
@@ -67,7 +71,7 @@ export async function handleQuery(reqData: FogQueryRequest, requestId?: string, 
   //   那個標頭每一次請求都在，拿它當開關等於永久關閉快取。
   // 只用本機辨識時也不可讀快取：快取裡是雲端算過的完整結果，拿它回應等於
   // 沒有照使用者的選擇做，而畫面會顯示成完整分析，使用者無從察覺。
-  const cachedData = (bypassCache || localOnly) ? null : getCache(barcode);
+  const cachedData = (bypassCache || localOnly || mapScan || photoOnly) ? null : getCache(barcode);
   if (cachedData) {
     console.log(`[HIT] ${barcode} -> Normalizing cached result...`);
     const controller = new AbortController();
@@ -141,7 +145,7 @@ export async function handleQuery(reqData: FogQueryRequest, requestId?: string, 
       
       // 🛠️ 修正：只有當結果狀態為成功時，才寫入快取
       const isDegraded = cloudResult.overall_summary === '診斷引擎暫時降級運作。';
-      if (cloudResult.status === 'success' && !isDegraded) {
+      if (cloudResult.status === 'success' && !isDegraded && !photoOnly) {
         console.log(`[OK] ${barcode} cached`);
         setCache(barcode, cloudResult);
       } else {
@@ -152,9 +156,9 @@ export async function handleQuery(reqData: FogQueryRequest, requestId?: string, 
         status: 200,
         data: {
           ...cloudResult,
-          cached: false
+          cached: mapScan ? cloudResult.cached === true : false
         },
-        cacheHeader: bypassCache ? 'BYPASS' : 'MISS',
+        cacheHeader: mapScan ? response.headers.get('X-Cache') ?? 'SHARED-MISS' : bypassCache ? 'BYPASS' : 'MISS',
         headers: timingHeaders()
       };
     } else {
@@ -167,7 +171,7 @@ export async function handleQuery(reqData: FogQueryRequest, requestId?: string, 
 
     // 3. 降階回應 (Fallback)
     // 嘗試取得過期快取
-    const staleData = getStaleCache(barcode);
+    const staleData = photoOnly ? null : getStaleCache(barcode);
     if (staleData) {
       console.log(`[DEGRADED] ${barcode} (Using stale cache)`);
       return {

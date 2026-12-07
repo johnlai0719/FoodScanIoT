@@ -62,3 +62,25 @@ Cloud：FastAPI、PostgreSQL、SQLAlchemy｜辨識：PaddleOCR、HunyuanOCR（ll
 ## 重點消融數據
 
 [歷史消融實驗摘要與數據](research-results/ablation/README.md)：五階段管線消融及固定模型的整圖／裁切對照，含樣本數、信賴區間與來源雜湊。這些是歷史評估結果，不代表目前主線重新量測的效能。
+
+### 無條碼照片的研究留存
+
+Cloud 將通過食品標示檢查的無條碼掃描寫入 PostgreSQL。現有資料庫升級時，
+先執行 `cloud/database_scripts/20261207_photo_scan_archive.sql`，再啟動新版 Cloud。
+執行 `cloud/db_init.py` 時也會套用此建表檔。
+
+`photo_scan_archive` 每次掃描存一份辨識 JSON、辨識後端、請求編號與時間。
+`photo_scan_archive_images` 以 `scan_id` 關聯同一次掃描，並按 `image_index`
+保存 App 上傳的圖片位元組及 SHA-256。整筆掃描與所有照片一起提交，重送相同請求
+與照片會保留第一次已成功提交的樣本。圖片可用下列查詢取出。
+
+```sql
+SELECT s.scan_id, s.created_at, s.vision_backend, s.recognized,
+       i.image_index, i.sha256, i.image_bytes
+FROM photo_scan_archive AS s
+JOIN photo_scan_archive_images AS i USING (scan_id)
+ORDER BY s.created_at, s.scan_id, i.image_index;
+```
+
+`recognized` 是讀取器輸出，需經標註與審核才可當作訓練真值。
+本機辨識模式的照片留在 Fog，照既有模式處理。

@@ -51,10 +51,12 @@ morgan.token('barcode', (req: Request) => {
  * 請求驗證 Middleware
  */
 const validateQuery = (req: Request, res: Response, next: NextFunction) => {
-  const { barcode } = req.body as FogQueryRequest;
-
-  // 驗證條碼：允許 8-13 位數字，或者特殊字串 "TEST"
-  if (!barcode || (!/^\d{8,13}$/.test(barcode) && barcode !== "TEST")) {
+  const { barcode, label_images } = req.body as FogQueryRequest;
+  const hasPhotos = Array.isArray(label_images) && label_images.length > 0;
+  const photoOnly = hasPhotos && (barcode == null || barcode === 'NEW'
+    || (typeof barcode === 'string' && !barcode.trim()));
+  const validBarcode = typeof barcode === 'string' && (/^\d{8,13}$/.test(barcode) || barcode === 'TEST');
+  if (!photoOnly && !validBarcode) {
     return res.status(400).json({
       error: "無效的條碼格式，須為 8-13 位數字或測試字串",
       code: 400

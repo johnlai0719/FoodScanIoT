@@ -29,10 +29,20 @@ describe('makeEntry', () => {
     expect(makeEntry(base())!.id).toBe('測試飲料');
   });
 
-  it('沒有 health_score 的一律不存', () => {
+  it('失敗或降階、沒有 health_score 時不存', () => {
     // rejected / not_found / degraded 都是這個形狀，結果頁渲染不了
     expect(makeEntry({ status: 'rejected', message: '請重拍' } as any)).toBeNull();
     expect(makeEntry(null)).toBeNull();
+  });
+
+  it('保存營養不可評分但辨識已完成的成分結果', () => {
+    const result = base({ health_score: null, nutri_grade: null, risk_level: 'unknown',
+      recognition_status: 'completed', nutrition_assessment: {
+        status: 'unavailable', reason: 'not_observed', missing_fields: ['calories'], message: '未取得營養資料',
+      } });
+    const entry = makeEntry(result)!;
+    expect(entry.healthScore).toBeNull();
+    expect(entry.result).toBe(result);
   });
 
   it('0 分是合法分數，要存', () => {

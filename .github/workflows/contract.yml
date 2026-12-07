@@ -17,6 +17,21 @@ jobs:
   python-contract:
     name: Cloud 回應契約 / 族群詞彙
     runs-on: ubuntu-latest
+    env:
+      MAP_TEST_DATABASE_URL: postgresql://postgres:contract-test@127.0.0.1:5432/contract_tests
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: contract-test
+          POSTGRES_DB: contract_tests
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d contract_tests"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
 
@@ -39,7 +54,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install pytest fastapi requests python-dotenv httpx \
-                                sqlalchemy psycopg2-binary opencc-python-reimplemented pillow
+                                sqlalchemy psycopg2-binary opencc-python-reimplemented pillow python-multipart==0.0.34
 
       # 明確要求最低測試數，避免哪天收集不到測試卻回傳成功（例如 .gitignore 又把
       # 測試檔擋掉、或 importorskip 靜默跳過整個檔案）而「假綠」。
@@ -65,12 +80,10 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
-      # 專案未提交 package-lock.json（APP/.gitignore 未忽略它，但從未加入版控），
-      # 因此不能用 npm ci。
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Run tests
         run: npm test -- --ci

@@ -15,6 +15,7 @@ export const QUALITY = 0.85;
 
 export interface Compressed {
   base64: string;
+  uri?: string;
   width: number;
   /** 壓縮耗時（毫秒，手機自己的時鐘）。五段延遲的第一段。 */
   ms: number;
@@ -35,5 +36,5 @@ export async function compressImage(uri: string, srcWidth: number): Promise<Comp
   // 實機驗收用：確認送出去的確實是這組參數壓過的結果。
   console.log(`[compress] ${srcWidth}px → ${out.width}px, `
     + `base64 ${(out.base64.length / 1024).toFixed(0)}KB`);
-  return { base64: out.base64, width: out.width, ms: Date.now() - t0 };
+  return { base64: out.base64, uri: out.uri, width: out.width, ms: Date.now() - t0 };
 }

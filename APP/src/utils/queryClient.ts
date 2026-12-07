@@ -13,6 +13,9 @@
 import { CLOUD_URL, CLOUD_API_KEY, TESTER_ID, ANALYSIS_TIMEOUT_MS } from '../constants/endpoints';
 import { getFogQueryUrl, getFogBase } from './fogAddress';
 import * as Telemetry from './telemetry';
+import { Platform } from 'react-native';
+import { prepareScanUpload } from './scanUpload';
+import { createNativeUploadStore } from './nativeUploadStore';
 
 export type Endpoint = 'fog' | 'cloud';
 
@@ -20,6 +23,7 @@ export interface QueryOptions {
   endpoint: Endpoint;
   barcode: string;
   images: string[];
+  imageUris?: ReadonlyMap<string, string>;
   /** X-Bypass-Cache：Fog 跳過「讀」快取（照常寫）。量完整路徑延遲時要開。 */
   bypassCache: boolean;
   /** X-Local-Only：Fog 只用本機 OCR，不轉送雲端。 */
@@ -41,6 +45,7 @@ export interface QueryOutcome {
   totalMs: number;
   httpStatus: number | null;
   headers: Headers | null;
+  uploadMode?: 'json' | 'multipart';
   /** kind 為 ok 或 degraded_local 時才有。 */
   result: any;
   /** kind 為 error 時的訊息（可直接顯示給使用者）。 */
@@ -54,6 +59,8 @@ export async function sendAnalysis(opts: QueryOptions): Promise<QueryOutcome> {
   void Telemetry.publishDemoTrace({ request_id: reqId, endpoint: opts.endpoint, phase: 'started' });
   let httpStatus: number | null = null;
   let headers: Headers | null = null;
+  let uploadMode: QueryOutcome['uploadMode'];
+  let cleanupUpload: (() => Promise<void>) | undefined;
   try {
     // Fog 的位址不是常數：場域不同 IP 就不同，由 fogAddress.ts 自動尋找並記住。
     const url = opts.endpoint === 'fog' ? getFogQueryUrl() : CLOUD_URL;
@@ -63,10 +70,18 @@ export async function sendAnalysis(opts: QueryOptions): Promise<QueryOutcome> {
     const timer = setTimeout(() => ctrl.abort(), ANALYSIS_TIMEOUT_MS);
     let response: Response;
     try {
+      const cloud = opts.endpoint === 'cloud' && !opts.localOnly;
+      const web = Platform.OS === 'web';
+      const uris = opts.imageUris ?? new Map<string, string>();
+      const needsTemporaryFiles = cloud && !web && opts.images.some(image => !uris.get(image));
+      const files = needsTemporaryFiles ? await createNativeUploadStore(reqId) : undefined;
+      const upload = await prepareScanUpload({ barcode: opts.barcode }, opts.images, { cloud, web, uris }, files);
+      cleanupUpload = upload.cleanup;
+      uploadMode = upload.mode;
       response = await doFetch(url, {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json',
+          ...(upload.contentType ? { 'Content-Type': upload.contentType } : {}),
           'Cache-Control': 'no-cache',
           'X-Request-Id': reqId,
           // 專用標頭而不是沿用上面那個 Cache-Control——它每次都送，
@@ -79,7 +94,7 @@ export async function sendAnalysis(opts: QueryOptions): Promise<QueryOutcome> {
         },
         signal: ctrl.signal,
         // 個人化比對完全在本地進行，健康背景不送往後端。
-        body: JSON.stringify({ barcode: opts.barcode, label_images: opts.images }),
+        body: upload.body,
       });
     } finally {
       clearTimeout(timer);
@@ -94,18 +109,20 @@ export async function sendAnalysis(opts: QueryOptions): Promise<QueryOutcome> {
     // Fog 的本機降階：**有部分結果，不是失敗**。它刻意沒有 health_score
     // （fog/transforms.build_degraded_local_response），不能跟下面的判斷混在一起。
     if (result?.status === 'degraded' && (result?.degraded_mode === 'local_ocr' || result?.degraded_mode === 'cloud_nutrition_incomplete')) {
-      return { kind: 'degraded_local', reqId, totalMs: Date.now() - t0, httpStatus, headers, result, error: null };
+      return { kind: 'degraded_local', reqId, totalMs: Date.now() - t0, httpStatus, headers, uploadMode, result, error: null };
     }
     if (result?.health_score === undefined) {
       throw new Error(result?.message ?? json?.message ?? '無法完成分析，請確認條碼或照片後再試一次');
     }
-    return { kind: 'ok', reqId, totalMs: Date.now() - t0, httpStatus, headers, result, error: null };
+    return { kind: 'ok', reqId, totalMs: Date.now() - t0, httpStatus, headers, uploadMode, result, error: null };
   } catch (err: any) {
     // 「連不上」與「等太久」對使用者是不同的下一步，要分開講。
     const msg = err?.name === 'AbortError'
       ? `分析逾時（超過 ${ANALYSIS_TIMEOUT_MS / 1000} 秒）。請確認網路後重試，或減少照片張數。`
       : err?.message ?? '無法連線至後端分析節點，請確認伺服器有正常運作！';
-    return { kind: 'error', reqId, totalMs: Date.now() - t0, httpStatus, headers, result: null, error: msg };
+    return { kind: 'error', reqId, totalMs: Date.now() - t0, httpStatus, headers, uploadMode, result: null, error: msg };
+  } finally {
+    await cleanupUpload?.();
   }
 }
 
@@ -134,6 +151,7 @@ export function toScanRecord(o: QueryOutcome, opts: QueryOptions, run?: RunConte
     barcode: opts.barcode,
     n_images: opts.images.length,
     payload_chars: opts.images.reduce((n, b) => n + b.length, 0),
+    upload_mode: o.uploadMode,
     http_status: o.httpStatus,
     total_ms: o.totalMs,
     fog_node: Telemetry.parseTiming(h('X-Timing-Fog-Node')),

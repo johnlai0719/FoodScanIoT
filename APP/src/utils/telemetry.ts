@@ -68,6 +68,7 @@ export interface ScanRecord {
   n_images: number;
   /** 送出去的 base64 總長度，用來看「圖片大小 vs 延遲」有沒有關係。 */
   payload_chars: number;
+  upload_mode?: 'json' | 'multipart';
 
   http_status: number | null;
   /** 手機自己量的往返時間（同一個時鐘，可信）。 */
@@ -76,6 +77,8 @@ export interface ScanRecord {
   fog_node: TimingSegments | null;
   fog_py: TimingSegments | null;
   cloud: TimingSegments | null;
+  /** Client fetch may include response-body receipt on React Native; not pure upload time. */
+  client?: TimingSegments;
   /** `X-Cache`：HIT／HIT-RAW／MISS／BYPASS／DEGRADED。 */
   cache: string | null;
   /**
@@ -182,13 +185,13 @@ export async function clear(): Promise<void> {
 export function toCSV(records: ScanRecord[]): string {
   const segCols = new Set<string>();
   for (const r of records) {
-    for (const [layer, seg] of [['node', r.fog_node], ['py', r.fog_py], ['cloud', r.cloud]] as const) {
+    for (const [layer, seg] of [['node', r.fog_node], ['py', r.fog_py], ['cloud', r.cloud], ['client', r.client]] as const) {
       if (seg) for (const k of Object.keys(seg)) segCols.add(`${layer}_${k}`);
     }
   }
   const base = ['request_id', 'at', 'run_id', 'run_label', 'fog_base', 'seq', 'case_id', 'pack_version',
                 'compress_ms', 'endpoint', 'barcode',
-                'n_images', 'payload_chars', 'http_status', 'total_ms', 'cache', 'bypass_cache',
+                'n_images', 'payload_chars', 'upload_mode', 'http_status', 'total_ms', 'cache', 'bypass_cache',
                 'local_only', 'offline_mode', 'status', 'health_score', 'risk_level',
                 'n_additives', 'degraded', 'error'];
   const cols = [...base, ...[...segCols].sort()];
@@ -201,7 +204,7 @@ export function toCSV(records: ScanRecord[]): string {
   const lines = [cols.join(',')];
   for (const r of records) {
     const flat: Record<string, unknown> = { ...r };
-    for (const [layer, seg] of [['node', r.fog_node], ['py', r.fog_py], ['cloud', r.cloud]] as const) {
+    for (const [layer, seg] of [['node', r.fog_node], ['py', r.fog_py], ['cloud', r.cloud], ['client', r.client]] as const) {
       if (seg) for (const [k, v] of Object.entries(seg)) flat[`${layer}_${k}`] = v;
     }
     lines.push(cols.map(c => cell(flat[c])).join(','));

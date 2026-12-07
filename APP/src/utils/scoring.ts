@@ -30,6 +30,7 @@ export function getDynamicHealthPoints(
   scoreBreakdownList: ScoreBreakdownItem[]
 ): { pos: number; neg: number } {
   if (!analysisResult) return { pos: 3, neg: 8 };
+  if (analysisResult.health_score == null) return { pos: 0, neg: 0 };
 
   let posPoints = scoreBreakdownList
     .filter(item => item.points > 0)

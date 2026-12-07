@@ -2,6 +2,7 @@ from fastapi import FastAPI, Request, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 import secrets
 import os
+import logging
 from dotenv import load_dotenv
 load_dotenv()
 load_dotenv(os.path.join(os.path.dirname(__file__), "..", ".env"))
@@ -16,6 +17,9 @@ from google import genai
 
 import vision_backend
 from product_availability import create_router as product_availability_router
+import friendly_map
+from assistant_api import create_router as assistant_router
+from photo_scan_archive import save_photo_scan
 from starlette.concurrency import run_in_threadpool
 
 # 埋點。與 Fog 共用同一份（server/telemetry.py）——兩層各寫一份格式化一定會
@@ -162,6 +166,8 @@ async def _timing_middleware(request, call_next):
     request.state.rid = T.safe_request_id(request.headers.get(T.REQUEST_ID_HEADER))
     response = await call_next(request)
     response.headers[T.CLOUD_HEADER] = T.format_timing(**sw.segments())
+    if getattr(request.state, 'map_cache_status', None):
+        response.headers['X-Cache'] = request.state.map_cache_status
     if request.state.rid:
         response.headers[T.REQUEST_ID_HEADER] = request.state.rid
     return response
@@ -678,6 +684,9 @@ from module_b.scoring import (
     ConflictingNutritionData, InsufficientNutritionData, calculate_nutriscore,
     select_demo_nutrition, validate_nutrition_consistency,
 )
+from module_d.nutrition_availability import build_unscored_response
+from request_timing import RequestTimingMiddleware
+from upload_transport import normalize_upload
 from module_b.daily_reference import get_daily_reference_payload
 from module_d.diagnosis import generate_ai_diagnosis
 
@@ -988,6 +997,8 @@ def publish_mobile_ocr(request_id, image, trace):
 @app.post("/query", dependencies=[Depends(require_api_key)])
 @app.post("/analyze", dependencies=[Depends(require_api_key)])
 @app.post("/api/analyze", dependencies=[Depends(require_api_key)])
+@normalize_upload
+@friendly_map.service.scan_endpoint
 async def analyze(request: Request, background_tasks: BackgroundTasks):
     demo_ocr = None
     demo_nutrition_notice = None
@@ -1002,6 +1013,7 @@ async def analyze(request: Request, background_tasks: BackgroundTasks):
         return result
 
     mobile_ocr = None
+    _post_vision_started = None
     try:
         # 1. 取得原始請求內容供簽章驗證
         body_bytes = await request.body()
@@ -1009,6 +1021,8 @@ async def analyze(request: Request, background_tasks: BackgroundTasks):
         data = _json.loads(body_bytes)
         print(f"[DEBUG] [Request] Keys: {list(data.keys())}, Has Images: {bool(data.get('label_images'))}")
         barcode = data.get("barcode")
+        if isinstance(barcode, str):
+            barcode = barcode.strip() or None
         is_test_mode = (barcode == "TEST")
         # 測試者模式。用標頭而不是條碼值：條碼是「掃到了什麼」，身分是「誰在傳」，
         # 兩件事擠進同一個欄位就沒辦法同時表達「我是測試者」和「這罐的條碼是 X」。
@@ -1026,6 +1040,9 @@ async def analyze(request: Request, background_tasks: BackgroundTasks):
         # 變動，寫進 products 之後就分不出哪些是實驗殘留。
         skip_shared_writes = is_test_mode or bool(tester_id)
         label_images = data.get("label_images")
+        photo_only = bool(label_images) and barcode in (None, "NEW")
+        skip_shared_writes = skip_shared_writes or photo_only
+        shared_vision = friendly_map.cached_vision()
         user_conditions = data.get("user_conditions", {"group": "adult", "allergens": []})
         
         # --- 🚀 支持 Fog Node 快取重算邏輯 ---
@@ -1120,17 +1137,17 @@ async def analyze(request: Request, background_tasks: BackgroundTasks):
             print(f"[SUCCESS] [Query] Restored cached product: {v_name} for personalization")
         
         # 1. 如果有圖片，不論是否有條碼，直接啟動視覺同步
-        if label_images and len(label_images) > 0:
+        if (label_images and len(label_images) > 0) or shared_vision is not None:
             print(f"[INFO] [Analyze] Starting AI vision analysis for barcode: {barcode or 'NEW'}...")
             _t_vision_start = time.time()
             # 2026-09-13：辨識後端可切換（VISION_BACKEND，預設 vlcrop）。
             # vlcrop 走主機上的 reader 服務，Gemini 留作 ABBA 對照與手動退路。
             # 失敗刻意不回退 Gemini——理由見 vision_backend.py 檔頭。
             mobile_demo = request.state.rid.startswith("demo-ocr-")
-            vision_data = await vision_backend.analyze(
+            vision_data = shared_vision if shared_vision is not None else await vision_backend.analyze(
                 label_images, barcode or "NEW", analyze_image_with_gemini,
                 include_ocr=bool(API_SHARED_SECRET and is_test_mode and not tester_id
-                                 and len(label_images) == 1
+                                 and len(label_images or []) == 1
                                  and (mobile_demo or request.headers.get(T.DEMO_OCR_HEADER) == "1")))
             if vision_data:
                 demo_ocr = vision_data.pop("demo_ocr", None)
@@ -1144,9 +1161,11 @@ async def analyze(request: Request, background_tasks: BackgroundTasks):
                         background_tasks.add_task(publish_mobile_ocr, request.state.rid,
                                                   label_images[0], demo_ocr)
                         demo_ocr = None
+            friendly_map.capture_vision(vision_data)
             _t_vision_end = time.time()
             print(f"[PERF] Vision[{vision_backend.backend_name()}]: {(_t_vision_end - _t_vision_start)*1000:.0f}ms")
             _mark(request, "vision", (_t_vision_end - _t_vision_start) * 1000)
+            _post_vision_started = time.perf_counter()
             # reader 回的逐段秒數一起帶上來：沒有它就只知道「視覺花了 10 秒」，
             # 不知道是 PP-OCR、HunyuanOCR 還是營養表在花。
             for _k, _v in ((vision_data or {}).get("_meta", {})
@@ -1162,14 +1181,25 @@ async def analyze(request: Request, background_tasks: BackgroundTasks):
                 if _host.get(_k) is not None:
                     _mark(request, "h_" + _k, float(_host[_k]))
             
-            # --- 核心連線邏輯：在分析完畢後才建立連線，防止超時 ---
-            db = get_db_conn()
-            cursor = db.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
-
             # --- 相關性／品質閘門：非食品標籤或無實質內容者，不寫入共享資料庫 ---
             scan_ok, scan_reason = _is_valid_food_scan(vision_data)
+            target_barcode = barcode
+            if photo_only and scan_ok:
+                try:
+                    scan_id = await run_in_threadpool(
+                        save_photo_scan, get_db_conn, label_images,
+                        request_id=T.safe_request_id(request.headers.get(T.REQUEST_ID_HEADER)),
+                        tester_id=tester_id, vision_backend=_reader_id(vision_data),
+                        recognized=vision_data,
+                    )
+                except Exception:
+                    logging.getLogger(__name__).exception("Unable to archive photo-only scan")
+                    return {"status": "error", "message": "照片與辨識資料未能儲存，請稍後重試。"}
+                target_barcode = f"IMG_{scan_id[:32]}"
 
-            target_barcode = barcode or f"IMG_{int(time.time())}"
+            # Establish the working connection after recognition and archival.
+            db = get_db_conn()
+            cursor = db.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
 
             # --- 樣本蒐集：**只收測試者的照片** ---------------------------------
             # 一般使用者的照片一張都不留。這與本專案既有的界線一致：個人化只在
@@ -1186,7 +1216,7 @@ async def analyze(request: Request, background_tasks: BackgroundTasks):
             # 存圖與建檔刻意排在相關性閘門**之前**：閘門沒過的照片正是最該收的
             # 一批——能通過閘門的代表管線已經讀得動它了。
             if tester_id:
-                _saved = _save_scan_images(label_images, target_barcode)
+                _saved = _save_scan_images(label_images, target_barcode or "NO_BARCODE")
                 _record_scan_uploads(
                     cursor, _saved,
                     tester_id=tester_id,
@@ -1213,6 +1243,8 @@ async def analyze(request: Request, background_tasks: BackgroundTasks):
             if not scan_ok:
                 print(f"[GATE] 上傳圖片未通過相關性/品質閘門：{scan_reason}，不寫入 DB")
                 if not barcode or barcode in ("NEW", "TEST", ""):
+                    cursor.close()
+                    db.close()
                     return with_demo_ocr({
                         "status": "rejected",
                         "message": f"無法從照片辨識出食品成分標示（{scan_reason}）。請對準產品的成分表與營養標示，重新拍攝清晰照片。"
@@ -1247,7 +1279,7 @@ async def analyze(request: Request, background_tasks: BackgroundTasks):
                     try:
                         cursor.execute("SELECT id FROM producers WHERE name = %s", (mfg_name,))
                         prod_row = cursor.fetchone()
-                        if not prod_row:
+                        if not prod_row and not photo_only:
                             cursor.execute("INSERT INTO producers (name, risk_level) VALUES (%s, %s) RETURNING id", (mfg_name, "Low"))
                             if not skip_shared_writes:
                                 db.commit()
@@ -1257,7 +1289,7 @@ async def analyze(request: Request, background_tasks: BackgroundTasks):
                                 print(f"[SKIP-SHARED] 不寫入 producers：{mfg_name}"
                                       f"（tester={tester_id or '-'}, test_barcode={is_test_mode}）")
                         else:
-                            prod_id = prod_row['id']
+                            prod_id = prod_row['id'] if prod_row else None
                     except Exception as mfg_e:
                         print(f"[WARN] [DB] Producer lookup failed: {mfg_e}. Using default ID 1.")
                         prod_id = 1 # 降級使用手動建立的備胎廠商
@@ -1328,7 +1360,7 @@ async def analyze(request: Request, background_tasks: BackgroundTasks):
                               request.state.rid if request.state.rid.startswith(("app-", "demo-ocr-app-"))
                               else None)
                         
-                        if not demo_photo:
+                        if not demo_photo and not photo_only:
                             cursor.execute(sql, params)
                         if not skip_shared_writes:
                             db.commit()
@@ -1347,13 +1379,14 @@ async def analyze(request: Request, background_tasks: BackgroundTasks):
                     traceback.print_exc()
                 
                 # 重新抓取完整資料
-                if not demo_photo:
+                if not demo_photo and not photo_only:
                     cursor.execute("SELECT * FROM products WHERE barcode = %s", (target_barcode,))
                     product = cursor.fetchone()
                 
                 # [CORE FIX] 如果資料庫抓不到（可能寫入延遲），直接用剛剛 AI 解析的資料構建臨時 product
                 if not product and vision_data:
-                    print(f"[WARN] [Analyze] Database lookup delayed for {target_barcode}, using vision_data as fallback.")
+                    if not photo_only:
+                        print(f"[WARN] [Analyze] Database lookup delayed for {target_barcode}, using vision_data as fallback.")
                     product = {
                         "barcode": target_barcode,
                         "name": v_name,
@@ -1368,6 +1401,7 @@ async def analyze(request: Request, background_tasks: BackgroundTasks):
                         )},
                         "serving_size": vision_data.get("serving_size"),
                         "servings_per_container": vision_data.get("servings_per_container"),
+                        "certifications": cert_json,
                         "other_nutrition": other_nut_json,
                         "allergens": allergy_text
                     }
@@ -1472,10 +1506,13 @@ async def analyze(request: Request, background_tasks: BackgroundTasks):
         # 2026-07-30:改以標示原文為比對來源。本次辨識的原文優先(vision_data),
         # 沒有(掃條碼命中既有商品)則用資料庫裡存的那份;兩者皆無才退回模型清單。
         _ing_raw = (vision_data or {}).get('ingredients_raw') or product.get('ingredients_raw')
-        _match_result = match_ingredients(
-            product.get('ingredients_list', '[]'), vision_data, cursor, vector_rag,
-            ingredients_raw=_ing_raw
-        )
+        if _post_vision_started is not None:
+            _mark(request, "product_prepare", (time.perf_counter() - _post_vision_started) * 1000)
+        with request.state.sw.lap("matching"):
+            _match_result = match_ingredients(
+                product.get('ingredients_list', '[]'), vision_data, cursor, vector_rag,
+                ingredients_raw=_ing_raw
+            )
         ing_list = _match_result["ing_list"]
         basic = _match_result["basic"]
         basic_detail = _match_result["basic_detail"]
@@ -1510,7 +1547,18 @@ async def analyze(request: Request, background_tasks: BackgroundTasks):
                     **(vision_data.get("nutrition") or {}),
                     **{key: 0 for key in demo_zero_inputs},
                 }
-        _ns_result = calculate_nutriscore(scoring_product, ing_list)
+        try:
+            with request.state.sw.lap("scoring"):
+                _ns_result = calculate_nutriscore(scoring_product, ing_list)
+        except InsufficientNutritionData as exc:
+            if not demo_photo and vision_data:
+                try:
+                    return with_demo_ocr(build_unscored_response(
+                        product, chemical + basic_detail, nutrition, missing=exc.missing, vision_data=vision_data))
+                finally:
+                    cursor.close()
+                    db.close()
+            raise
         calc_result = _ns_result["calc_result"]
         deterministic_score = _ns_result["deterministic_score"]
         deterministic_grade = _ns_result["deterministic_grade"]
@@ -1544,12 +1592,15 @@ async def analyze(request: Request, background_tasks: BackgroundTasks):
         # 形狀的權威來源是 module_d/response_builder.py，並由 tests/contract/ 凍結；
         # 原註解指向的 shared/types.ts 已於 2026-08-05 移除（只有 fog 在用，已搬入 fog/types.ts）。
         # 回應組裝邏輯已抽出至 module_d/response_builder.py(2026-07-24),邏輯逐字未改動。
-        return with_demo_ocr(build_response(
-            product, ai_data, calc_result, deterministic_score,
-            chemical, basic, calculated_ingredient_types,
-            final_safety_events, raw_allergens, nutrition, daily_reference,
-            basic_detail, ns_estimated
-        ))
+        with request.state.sw.lap("response_build"):
+            response_payload = build_response(
+                product, ai_data, calc_result, deterministic_score,
+                chemical, basic, calculated_ingredient_types,
+                final_safety_events, raw_allergens, nutrition, daily_reference,
+                basic_detail, ns_estimated
+            )
+        return with_demo_ocr(response_payload)
+
     except ConflictingNutritionData as e:
         print(f"[WARN] [Analyze] 營養標示數值矛盾，不計分：{e}")
         message = f"營養標示數值矛盾（{e}），暫不計分。請對照包裝，並對準營養標示重新拍攝。"
@@ -1581,6 +1632,10 @@ async def analyze(request: Request, background_tasks: BackgroundTasks):
         print("[ERROR] [Analyze] 未預期的例外：%r" % (e,))
         return {"status": "error",
                 "message": "分析過程發生未預期的錯誤，請稍後再試。"}
+
+friendly_map.install(app, get_db_conn, require_api_key)
+app.add_middleware(RequestTimingMiddleware)
+app.include_router(assistant_router(require_api_key))
 
 if __name__ == "__main__":
     import uvicorn
