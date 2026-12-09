@@ -13,7 +13,6 @@ APP/               手機 App（Expo SDK 58 / React Native 0.88、NativeWind）
 fog/               場域霧節點（Node.js Express + Python FastAPI + SQLite）
 cloud/             雲端後端（FastAPI + PostgreSQL）、管理後台（React + Vite）與跨層契約測試
 tools/             輔助工具與添加物 RAG 檢索服務（tools/additive_rag/）
-research-results/  歷史消融實驗彙整數據與來源雜湊
 ```
 
 ### 核心模組一覽
@@ -59,7 +58,6 @@ cd APP && npm install && npx expo start
 - [`CLAUDE.md`](CLAUDE.md)：系統拓樸、跨層契約、測試強制點與已知陷阱（開發前建議先閱讀）。
 - [`cloud/FRIENDLY_MAP.md`](cloud/FRIENDLY_MAP.md)：友善地圖功能設計與 API 說明。
 - [`cloud/reader/README.md`](cloud/reader/README.md)：Reader 服務介面、輸入上限與記憶體管理說明。
-- [`research-results/ablation/README.md`](research-results/ablation/README.md)：歷史五階段管線消融與整圖／裁切對照實驗摘要。
 - 完整辨識實驗、量化測試集與資料建置管線維護於私人研究庫 `FoodScanIoT-research`。
 
 ---
