@@ -1,5 +1,7 @@
 # Reader 本機模型與記憶體管理
 
+AIStack 遠端辨識環境（vLLM + YOLO26m-OBB + Gemma 4 修補）的重現與啟動請見 [aistack/README.md](aistack/README.md)。
+
 從 FoodScanIoT 根目錄啟動：
 
 ```powershell
