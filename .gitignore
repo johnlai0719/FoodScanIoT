@@ -70,7 +70,6 @@ RoadMap/
 *.docx
 *.html
 *.md
-!cloud/reader/README-vision-remote.md
 !cloud/FRIENDLY_MAP.md
 !APP/tsconfig.app.json
 !cloud/database_scripts/20261124_friendly_map.sql

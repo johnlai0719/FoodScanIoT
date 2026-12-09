@@ -1,7 +1,5 @@
 # Reader 本機模型與記憶體管理
 
-Google Vision + AIStack vLLM 遠端辨識的啟動與驗證請見 [README-vision-remote.md](README-vision-remote.md)。
-
 從 FoodScanIoT 根目錄啟動：
 
 ```powershell
