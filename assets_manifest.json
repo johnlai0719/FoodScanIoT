@@ -7,7 +7,7 @@
       "profile": "rag",
       "description": "Prebuilt additive RAG index (manifest.json, <version>.npy, <version>.jsonl, full_corpus.sqlite)",
       "source": "github_release",
-      "url": "https://github.com/johnlai0719/FoodScanIoT/releases/download/assets-v1/additive-rag-index.tar.gz",
+      "url": "https://github.com/packscan-1705a/FoodScanIoT/releases/download/assets-v1/additive-rag-index.tar.gz",
       "sha256": "e100bca63b9f3fbdbea2539d794fd63271ca113cf0711c86eaadc1298a5bc003",
       "target_dir": "tools/additive_rag/index",
       "extract": "tar.gz",
