@@ -143,13 +143,23 @@ def fetch_hf_snapshot(asset: dict, dry_run: bool) -> None:
         ) from exc
 
     target_dir.mkdir(parents=True, exist_ok=True)
-    kwargs = {"repo_id": repo_id, "local_dir": str(target_dir)}
+    kwargs = {
+        "repo_id": repo_id,
+        "repo_type": asset.get("repo_type", "model"),
+        "local_dir": str(target_dir),
+    }
     if asset.get("allow_patterns"):
         kwargs["allow_patterns"] = asset["allow_patterns"]
     if os.environ.get("HF_TOKEN"):
         kwargs["token"] = os.environ["HF_TOKEN"]
-    print(f"  Downloading Hugging Face repo {repo_id} -> {target_dir} ...")
+    print(f"  Downloading Hugging Face {kwargs['repo_type']} {repo_id} -> {target_dir} ...")
     snapshot_download(**kwargs)
+    post_tar = asset.get("post_extract_tar")
+    if post_tar:
+        tar_file = target_dir / post_tar
+        if tar_file.exists():
+            print(f"  Extracting {tar_file} ...")
+            safe_extract_tar(tar_file, tar_file.parent)
     print(f"  Installed to {target_dir}")
 
 
@@ -173,7 +183,11 @@ def fetch_hf_file(asset: dict, dry_run: bool) -> None:
         ) from exc
 
     target_file.parent.mkdir(parents=True, exist_ok=True)
-    kwargs = {"repo_id": repo_id, "filename": filename}
+    kwargs = {
+        "repo_id": repo_id,
+        "repo_type": asset.get("repo_type", "model"),
+        "filename": filename,
+    }
     if os.environ.get("HF_TOKEN"):
         kwargs["token"] = os.environ["HF_TOKEN"]
     print(f"  Downloading Hugging Face file {repo_id}/{filename} ...")
@@ -210,7 +224,7 @@ def main() -> int:
     parser.add_argument("--list", action="store_true", help="List all declared external assets and status.")
     parser.add_argument(
         "--profile",
-        choices=["rag", "aistack", "all"],
+        choices=["rag", "aistack", "datasets", "all"],
         help="Install all assets belonging to the selected profile.",
     )
     parser.add_argument("--asset", help="Install a single asset by id.")
