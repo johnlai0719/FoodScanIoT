@@ -31,24 +31,45 @@ tools/             輔助工具與添加物 RAG 檢索服務（tools/additive_ra
 
 ---
 
-## 快速開始
+## 快速開始（運算與資料庫分離部署）
 
+正式環境將**資料庫／API**與**GPU 辨識運算**拆開部署，互不綁死：
+
+### 節點 A：資料庫與 Cloud API（無 GPU 主機，如學校常駐電腦）
+只需安裝 Docker，不需 GPU 也不需本機 Python 環境：
 ```bash
-# 1. 執行跨層契約測試（不需外部 API 金鑰）
-pytest
+cp cloud/.env.example cloud/.env        # 填入設定；READER_URL 指向 SSH Tunnel 轉發埠
+docker compose up -d                    # 自動建表、匯入 804 筆添加物並建立 photo_scan_archive
 
-# 2. 啟動資料庫與 Cloud API
-cp cloud/.env.example cloud/.env        # 填入資料庫連線與所需設定
-docker compose up -d
-cd cloud && python db_init.py           # 建表並匯入添加物知識庫
-
-# 3. 啟動手機 App
-cd APP && npm install && npx expo start
+# （選配）拉取白貓 RAG 索引與 Embedding 模型
+python tools/bootstrap_assets.py --profile rag
 ```
 
-- `db_init.py` 會建立**僅供本機開發使用**的預設管理員帳號（`admin`／`admin123`），對外部署前務必修改。
+### 節點 B：GPU 辨識運算節點（AIStack）
+專責 vLLM（Gemma 4 E4B）＋ YOLO26m-OBB 推論，與資料庫完全分離（詳見 [`cloud/reader/aistack/README.md`](cloud/reader/aistack/README.md)）：
+```bash
+# 1. 拉取私有模型權重（需 LAB1705A 成員的 HF_TOKEN）
+HF_TOKEN=hf_xxx python tools/bootstrap_assets.py --profile aistack
+
+# 2. 重建虛擬環境並套用 Gemma 4 修補（首次或容器重建時）
+bash cloud/reader/aistack/setup_aistack_env.sh
+
+# 3. 啟動 AIStack 線上辨識服務（vLLM :8000 + Gateway :18580）
+/mnt/data/foodscaniot/runtime/venv-vllm/bin/python /mnt/data/foodscaniot/online_reader/start_aistack_reader.py
+```
+在節點 A 建立 SSH Tunnel 將 AIStack `:18580` 映射至本機即可串接。*(註：`cloud/reader/service.py` 為早期單機地端 GPU 方案，保留供契約測試，正式部署採 AIStack 遠端運算。)*
+
+### 節點 C：手機 App 與契約測試
+```bash
+# 手機 App（Expo SDK 58）
+cd APP && npm install && npx expo start
+
+# 跨層契約測試（不需資料庫或外部 API 金鑰）
+pytest
+```
+
+- `db_init.py` 會在容器首次啟動時自動建立**僅供本機開發使用**的預設管理員帳號（`admin`／`admin123`），對外部署前務必修改。
 - `.env` 已加入 `.gitignore`，請由開發者各自保管，切勿提交進版控。
-- 現有 PostgreSQL 升級至包含無條碼照片歸檔的版本時，請執行 `cloud/db_init.py` 或套用 `cloud/database_scripts/20261207_photo_scan_archive.sql`。
 
 ---
 
