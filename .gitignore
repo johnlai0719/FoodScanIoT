@@ -214,3 +214,8 @@ cloud/reader/_work/
 
 # Mainline live dashboard page.
 !tools/mainline_dashboard.html
+
+# External assets manifest (models on Hugging Face, data bundles on GitHub Releases).
+!assets_manifest.json
+tools/additive_rag/index/
+tools/additive_rag/model_cache/

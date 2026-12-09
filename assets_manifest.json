@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "notes": "External large assets not tracked in Git. Models are hosted on Hugging Face Hub; compact data/index bundles are hosted on GitHub Releases. Replace TBD placeholders with real URLs/repo IDs and SHA-256 hashes after uploading.",
+  "assets": [
+    {
+      "id": "rag_index",
+      "profile": "rag",
+      "description": "Prebuilt additive RAG index (manifest.json, <version>.npy, <version>.jsonl, full_corpus.sqlite)",
+      "source": "github_release",
+      "url": "TBD:https://github.com/johnlai0719/FoodScanIoT/releases/download/assets-v1/additive-rag-index.tar.gz",
+      "sha256": "TBD",
+      "target_dir": "tools/additive_rag/index",
+      "extract": "tar.gz",
+      "ready_check": "tools/additive_rag/index/full_corpus.sqlite"
+    },
+    {
+      "id": "rag_embedding",
+      "profile": "rag",
+      "description": "Multilingual E5-small ONNX embedding model for additive RAG (auto-fetched from Hugging Face)",
+      "source": "huggingface_snapshot",
+      "repo_id": "intfloat/multilingual-e5-small",
+      "allow_patterns": ["onnx/model.onnx", "tokenizer.json", "tokenizer_config.json", "config.json", "special_tokens_map.json", "sentencepiece.bpe.model"],
+      "target_dir": "tools/additive_rag/model_cache/intfloat--multilingual-e5-small",
+      "ready_check": "tools/additive_rag/model_cache/intfloat--multilingual-e5-small/onnx/model.onnx"
+    },
+    {
+      "id": "gemma4_ocr_bf16",
+      "profile": "aistack",
+      "description": "Fine-tuned Gemma 4 E4B ZH-TW OCR Stage-2 BF16 weights for AIStack vLLM",
+      "source": "huggingface_snapshot",
+      "repo_id": "TBD:johnlai0719/gemma4-e4b-zhtw-ocr-ft-v2-bf16",
+      "target_dir": "${FOODSCAN_REMOTE_ROOT:-/mnt/data/foodscaniot}/models/gemma4-e4b-zhtw-ocr-ft-v2-bf16",
+      "ready_check": "${FOODSCAN_REMOTE_ROOT:-/mnt/data/foodscaniot}/models/gemma4-e4b-zhtw-ocr-ft-v2-bf16/config.json"
+    },
+    {
+      "id": "yolo_obb_2cls",
+      "profile": "aistack",
+      "description": "YOLO26m-OBB 2-class nutrition/label detector weights for AIStack remote_vision_gateway",
+      "source": "huggingface_file",
+      "repo_id": "TBD:johnlai0719/foodscaniot-yolo-obb-2cls",
+      "filename": "best.pt",
+      "sha256": "TBD",
+      "target_file": "${FOODSCAN_REMOTE_ROOT:-/mnt/data/foodscaniot}/tfda-pilot/full/runs_yolo/yolo_obb_2cls/weights/best.pt",
+      "ready_check": "${FOODSCAN_REMOTE_ROOT:-/mnt/data/foodscaniot}/tfda-pilot/full/runs_yolo/yolo_obb_2cls/weights/best.pt"
+    }
+  ]
+}

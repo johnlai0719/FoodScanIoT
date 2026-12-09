@@ -53,6 +53,32 @@ cd APP && npm install && npx expo start
 
 ---
 
+## 外部大檔案與自動安裝
+
+大型模型權重與預建 RAG 索引不直接進 Git，而是採分散存放並由 [`assets_manifest.json`](assets_manifest.json) 與 [`tools/bootstrap_assets.py`](tools/bootstrap_assets.py) 統一自動拉取：
+
+| 資產 | Profile | 存放平台 | 缺少時的影響 |
+|---|---|---|---|
+| 白貓 RAG 預建索引（`tools/additive_rag/index/`） | `rag` | **GitHub Releases** | 白貓問答無法使用離線語料與語意檢索 |
+| Embedding 模型（`intfloat/multilingual-e5-small`） | `rag` | **Hugging Face Hub** | 首次執行自動下載至 `tools/additive_rag/model_cache/` |
+| `gemma4-e4b-zhtw-ocr-ft-v2-bf16` 權重 | `aistack` | **Hugging Face Hub** | AIStack vLLM 無法啟動辨識服務 |
+| `yolo_obb_2cls/weights/best.pt` 權重 | `aistack` | **Hugging Face Hub** | AIStack Gateway 無法執行營養標示裁圖 |
+
+```bash
+# 查看目前外部資產就緒狀態
+python tools/bootstrap_assets.py --list
+
+# 僅安裝白貓 RAG 索引與 Embedding 模型
+python tools/bootstrap_assets.py --profile rag
+
+# 僅安裝 AIStack 模型權重（若為私人 HF repo 請先設定 HF_TOKEN）
+python tools/bootstrap_assets.py --profile aistack
+```
+
+> 註：Fog 端的 `RapidOCR PP-OCRv6 small` ONNX 模型會在第一次暖機時自動下載；衛福部 804 筆添加物初始資料已內建於 `cloud/seed_data/reference_seed.sql`，不需額外下載。
+
+---
+
 ## 延伸閱讀與文件
 
 - [`CLAUDE.md`](CLAUDE.md)：系統拓樸、跨層契約、測試強制點與已知陷阱（開發前建議先閱讀）。
