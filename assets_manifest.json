@@ -28,7 +28,7 @@
       "profile": "aistack",
       "description": "Fine-tuned Gemma 4 E4B ZH-TW OCR Stage-2 BF16 weights for AIStack vLLM",
       "source": "huggingface_snapshot",
-      "repo_id": "TBD:johnlai0719/gemma4-e4b-zhtw-ocr-ft-v2-bf16",
+      "repo_id": "JohnLai0719/gemma4-e4b-zhtw-ocr-ft-v2-bf16",
       "target_dir": "${FOODSCAN_REMOTE_ROOT:-/mnt/data/foodscaniot}/models/gemma4-e4b-zhtw-ocr-ft-v2-bf16",
       "ready_check": "${FOODSCAN_REMOTE_ROOT:-/mnt/data/foodscaniot}/models/gemma4-e4b-zhtw-ocr-ft-v2-bf16/config.json"
     },
@@ -37,9 +37,9 @@
       "profile": "aistack",
       "description": "YOLO26m-OBB 2-class nutrition/label detector weights for AIStack remote_vision_gateway",
       "source": "huggingface_file",
-      "repo_id": "TBD:johnlai0719/foodscaniot-yolo-obb-2cls",
+      "repo_id": "JohnLai0719/foodscaniot-yolo-obb-2cls",
       "filename": "best.pt",
-      "sha256": "TBD",
+      "sha256": "c8d4dd6b21b29872427d2e34ae7bb11cab4735abe24257c1b9f9bf137d0f8801",
       "target_file": "${FOODSCAN_REMOTE_ROOT:-/mnt/data/foodscaniot}/tfda-pilot/full/runs_yolo/yolo_obb_2cls/weights/best.pt",
       "ready_check": "${FOODSCAN_REMOTE_ROOT:-/mnt/data/foodscaniot}/tfda-pilot/full/runs_yolo/yolo_obb_2cls/weights/best.pt"
     }
