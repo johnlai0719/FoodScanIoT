@@ -17,7 +17,6 @@ from google import genai
 
 import vision_backend
 from product_availability import create_router as product_availability_router
-import friendly_map
 from assistant_api import create_router as assistant_router
 from photo_scan_archive import save_photo_scan
 from starlette.concurrency import run_in_threadpool
@@ -998,7 +997,6 @@ def publish_mobile_ocr(request_id, image, trace):
 @app.post("/analyze", dependencies=[Depends(require_api_key)])
 @app.post("/api/analyze", dependencies=[Depends(require_api_key)])
 @normalize_upload
-@friendly_map.service.scan_endpoint
 async def analyze(request: Request, background_tasks: BackgroundTasks):
     demo_ocr = None
     demo_nutrition_notice = None
@@ -1042,7 +1040,6 @@ async def analyze(request: Request, background_tasks: BackgroundTasks):
         label_images = data.get("label_images")
         photo_only = bool(label_images) and barcode in (None, "NEW")
         skip_shared_writes = skip_shared_writes or photo_only
-        shared_vision = friendly_map.cached_vision()
         user_conditions = data.get("user_conditions", {"group": "adult", "allergens": []})
         
         # --- 🚀 支持 Fog Node 快取重算邏輯 ---
@@ -1137,14 +1134,14 @@ async def analyze(request: Request, background_tasks: BackgroundTasks):
             print(f"[SUCCESS] [Query] Restored cached product: {v_name} for personalization")
         
         # 1. 如果有圖片，不論是否有條碼，直接啟動視覺同步
-        if (label_images and len(label_images) > 0) or shared_vision is not None:
+        if label_images and len(label_images) > 0:
             print(f"[INFO] [Analyze] Starting AI vision analysis for barcode: {barcode or 'NEW'}...")
             _t_vision_start = time.time()
             # 2026-09-13：辨識後端可切換（VISION_BACKEND，預設 vlcrop）。
             # vlcrop 走主機上的 reader 服務，Gemini 留作 ABBA 對照與手動退路。
             # 失敗刻意不回退 Gemini——理由見 vision_backend.py 檔頭。
             mobile_demo = request.state.rid.startswith("demo-ocr-")
-            vision_data = shared_vision if shared_vision is not None else await vision_backend.analyze(
+            vision_data = await vision_backend.analyze(
                 label_images, barcode or "NEW", analyze_image_with_gemini,
                 include_ocr=bool(API_SHARED_SECRET and is_test_mode and not tester_id
                                  and len(label_images or []) == 1
@@ -1161,7 +1158,6 @@ async def analyze(request: Request, background_tasks: BackgroundTasks):
                         background_tasks.add_task(publish_mobile_ocr, request.state.rid,
                                                   label_images[0], demo_ocr)
                         demo_ocr = None
-            friendly_map.capture_vision(vision_data)
             _t_vision_end = time.time()
             print(f"[PERF] Vision[{vision_backend.backend_name()}]: {(_t_vision_end - _t_vision_start)*1000:.0f}ms")
             _mark(request, "vision", (_t_vision_end - _t_vision_start) * 1000)
@@ -1633,7 +1629,6 @@ async def analyze(request: Request, background_tasks: BackgroundTasks):
         return {"status": "error",
                 "message": "分析過程發生未預期的錯誤，請稍後再試。"}
 
-friendly_map.install(app, get_db_conn, require_api_key)
 app.add_middleware(RequestTimingMiddleware)
 app.include_router(assistant_router(require_api_key))
 

@@ -71,9 +71,7 @@ RoadMap/
 *.html
 *.md
 !cloud/reader/aistack/README.md
-!cloud/FRIENDLY_MAP.md
 !APP/tsconfig.app.json
-!cloud/database_scripts/20261124_friendly_map.sql
 !cloud/database_scripts/20261207_photo_scan_archive.sql
 !README.md
 # 專案說明書，AI 助理每次開新對話會自動讀取，必須進版控才對交接與隊友有意義
