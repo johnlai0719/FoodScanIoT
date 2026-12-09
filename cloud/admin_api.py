@@ -14,8 +14,13 @@ DB_CONFIG = {
     "dbname": os.getenv("DB_NAME", "product_db"),
     "port": int(os.getenv("DB_PORT", "5432")),
 }
+if os.getenv("DB_SSL") == "true":
+    DB_CONFIG["sslmode"] = "require"
 
 def get_db_conn():
+    raw_url = (os.getenv("DATABASE_URL") or "").strip()
+    if raw_url:
+        return psycopg2.connect(raw_url.replace("postgresql+psycopg2://", "postgresql://", 1))
     return psycopg2.connect(**DB_CONFIG)
 
 @router.get("/list")

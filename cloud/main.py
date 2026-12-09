@@ -615,8 +615,17 @@ DB_CONFIG = {
     "dbname": os.getenv("DB_NAME", "product_db"),
     "port": int(os.getenv("DB_PORT", "5432")),
 }
+if os.getenv("DB_SSL") == "true":
+    DB_CONFIG["sslmode"] = "require"
+
+def _raw_db_url():
+    url = (os.getenv("DATABASE_URL") or "").strip()
+    return url.replace("postgresql+psycopg2://", "postgresql://", 1) if url else ""
 
 def get_db_conn():
+    raw_url = _raw_db_url()
+    if raw_url:
+        return psycopg2.connect(raw_url)
     return psycopg2.connect(**DB_CONFIG)
 
 @app.on_event("startup")
@@ -632,7 +641,7 @@ def ensure_scan_cleanup_schema():
 
 
 app.include_router(product_availability_router(
-    lambda: psycopg2.connect(**DB_CONFIG, connect_timeout=3)
+    lambda: psycopg2.connect(_raw_db_url(), connect_timeout=3) if _raw_db_url() else psycopg2.connect(**DB_CONFIG, connect_timeout=3)
 ))
 
 
