@@ -45,5 +45,7 @@ services:
       # 用 bind mount 而不是 named volume：這批圖的用途就是要被拿去看、拿去
       # 收進測試集，放在主機上看得到的路徑才方便；容量也才一眼看得出來。
       - ./uploads:/app/uploads
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       - db
