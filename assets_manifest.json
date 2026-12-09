@@ -26,18 +26,18 @@
     {
       "id": "gemma4_ocr_bf16",
       "profile": "aistack",
-      "description": "Fine-tuned Gemma 4 E4B ZH-TW OCR Stage-2 BF16 weights for AIStack vLLM",
+      "description": "Fine-tuned Gemma 4 E4B ZH-TW OCR Stage-2 BF16 weights for AIStack vLLM (Private HF Model under LAB1705A)",
       "source": "huggingface_snapshot",
-      "repo_id": "JohnLai0719/gemma4-e4b-zhtw-ocr-ft-v2-bf16",
+      "repo_id": "LAB1705A/gemma4-e4b-zhtw-ocr-ft-v2-bf16",
       "target_dir": "${FOODSCAN_REMOTE_ROOT:-/mnt/data/foodscaniot}/models/gemma4-e4b-zhtw-ocr-ft-v2-bf16",
       "ready_check": "${FOODSCAN_REMOTE_ROOT:-/mnt/data/foodscaniot}/models/gemma4-e4b-zhtw-ocr-ft-v2-bf16/config.json"
     },
     {
       "id": "yolo_obb_2cls",
       "profile": "aistack",
-      "description": "YOLO26m-OBB 2-class nutrition/label detector weights for AIStack remote_vision_gateway",
+      "description": "YOLO26m-OBB 2-class nutrition/label detector weights for AIStack remote_vision_gateway (Private HF Model under LAB1705A)",
       "source": "huggingface_file",
-      "repo_id": "JohnLai0719/foodscaniot-yolo-obb-2cls",
+      "repo_id": "LAB1705A/foodscaniot-yolo-obb-2cls",
       "filename": "best.pt",
       "sha256": "c8d4dd6b21b29872427d2e34ae7bb11cab4735abe24257c1b9f9bf137d0f8801",
       "target_file": "${FOODSCAN_REMOTE_ROOT:-/mnt/data/foodscaniot}/tfda-pilot/full/runs_yolo/yolo_obb_2cls/weights/best.pt",
@@ -46,20 +46,20 @@
     {
       "id": "eval_176",
       "profile": "datasets",
-      "description": "Frozen 176-case real-world food package held-out evaluation set (Private HF Dataset)",
+      "description": "Frozen 176-case real-world food package held-out evaluation set (Private HF Dataset under LAB1705A)",
       "source": "huggingface_snapshot",
       "repo_type": "dataset",
-      "repo_id": "JohnLai0719/foodscaniot-eval-176",
+      "repo_id": "LAB1705A/foodscaniot-eval-176",
       "target_dir": "${FOODSCAN_DATA_DIR:-FoodScanData}/eval_176",
       "ready_check": "${FOODSCAN_DATA_DIR:-FoodScanData}/eval_176/ground_truth.jsonl"
     },
     {
       "id": "train_datasets",
       "profile": "datasets",
-      "description": "Clean Stage 1 YOLO-OBB + Stage 2 VLM SFT training datasets, SHA-256 deduplicated against eval_176 (Private HF Dataset)",
+      "description": "Clean Stage 1 YOLO-OBB + Stage 2 VLM SFT training datasets, SHA-256 deduplicated against eval_176 (Private HF Dataset under LAB1705A)",
       "source": "huggingface_snapshot",
       "repo_type": "dataset",
-      "repo_id": "JohnLai0719/foodscaniot-train",
+      "repo_id": "LAB1705A/foodscaniot-train",
       "target_dir": "${FOODSCAN_DATA_DIR:-FoodScanData}/train",
       "post_extract_tar": "stage1_yolo_obb/yolo2_obb.tar",
       "ready_check": "${FOODSCAN_DATA_DIR:-FoodScanData}/train/stage1_yolo_obb/images"

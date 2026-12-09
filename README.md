@@ -61,10 +61,10 @@ cd APP && npm install && npx expo start
 |---|---|---|---|
 | 白貓 RAG 預建索引（`tools/additive_rag/index/`） | `rag` | **GitHub Releases** | 白貓問答無法使用離線語料與語意檢索 |
 | Embedding 模型（`intfloat/multilingual-e5-small`） | `rag` | **Hugging Face Hub** | 首次執行自動下載至 `tools/additive_rag/model_cache/` |
-| `gemma4-e4b-zhtw-ocr-ft-v2-bf16` 權重 | `aistack` | **Hugging Face Hub（Public）** | AIStack vLLM 無法啟動辨識服務 |
-| `yolo_obb_2cls/weights/best.pt` 權重 | `aistack` | **Hugging Face Hub（Public）** | AIStack Gateway 無法執行營養標示裁圖 |
-| 176 案凍結評測集（`eval_176`） | `datasets` | **Hugging Face Datasets（Private）** | 僅重現評測實驗時需要（需設 `HF_TOKEN`） |
-| Stage 1 YOLO-OBB + Stage 2 SFT 訓練集（`train_datasets`） | `datasets` | **Hugging Face Datasets（Private）** | 僅重現模型訓練時需要（需設 `HF_TOKEN`，已與評測集 SHA-256 去重） |
+| `gemma4-e4b-zhtw-ocr-ft-v2-bf16` 權重 | `aistack` | **Hugging Face Hub（`LAB1705A` Private）** | AIStack vLLM 無法啟動辨識服務（需組織成員 `HF_TOKEN`） |
+| `yolo_obb_2cls/weights/best.pt` 權重 | `aistack` | **Hugging Face Hub（`LAB1705A` Private）** | AIStack Gateway 無法執行營養標示裁圖（需組織成員 `HF_TOKEN`） |
+| 176 案凍結評測集（`eval_176`） | `datasets` | **Hugging Face Datasets（`LAB1705A` Private）** | 僅重現評測實驗時需要（需組織成員 `HF_TOKEN`） |
+| Stage 1 YOLO-OBB + Stage 2 SFT 訓練集（`train_datasets`） | `datasets` | **Hugging Face Datasets（`LAB1705A` Private）** | 僅重現模型訓練時需要（需組織成員 `HF_TOKEN`，已與評測集 SHA-256 去重） |
 
 ```bash
 # 查看目前外部資產就緒狀態
@@ -73,10 +73,10 @@ python tools/bootstrap_assets.py --list
 # 僅安裝白貓 RAG 索引與 Embedding 模型
 python tools/bootstrap_assets.py --profile rag
 
-# 僅安裝 AIStack 模型權重
-python tools/bootstrap_assets.py --profile aistack
+# 僅安裝 AIStack 模型權重（LAB1705A Private repo，需先設定 HF_TOKEN）
+HF_TOKEN=hf_xxx python tools/bootstrap_assets.py --profile aistack
 
-# 拉取訓練與 176 案凍結評測資料集（Private repo，需先設定 HF_TOKEN）
+# 拉取訓練與 176 案凍結評測資料集（LAB1705A Private repo，需先設定 HF_TOKEN）
 HF_TOKEN=hf_xxx python tools/bootstrap_assets.py --profile datasets
 ```
 
